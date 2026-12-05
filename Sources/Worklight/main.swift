@@ -16,11 +16,27 @@ if args.first == "--simulate", args.count == 2 {
         fputs("Worklight glyph sheet: \(error.localizedDescription)\n", stderr)
         exit(2)
     }
+} else if args.first == "--menu-sheet", args.count == 2 {
+    do {
+        try writeMenuSheets(in: URL(fileURLWithPath: args[1], isDirectory: true))
+    } catch {
+        fputs("Worklight menu sheet: \(error.localizedDescription)\n", stderr)
+        exit(2)
+    }
+} else if args == ["--headless-idle"] {
+    let monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: false)
+    if ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1" {
+        monitor.update = { _, _, initialRead in
+            if initialRead { fputs("Worklight status: headless monitor read completed\n", stderr) }
+        }
+    }
+    monitor.start()
+    withExtendedLifetime(monitor) { dispatchMain() }
 } else if args.isEmpty || args == ["--demo-idle"] {
     let app = NSApplication.shared
     let delegate = MenuApp(demo: !args.isEmpty)
     app.delegate = delegate; app.setActivationPolicy(.accessory)
     withExtendedLifetime(delegate) { app.run() }
 } else {
-    fputs("Usage: Worklight [--demo-idle | --simulate scenario.json | --glyph-sheet output.png]\n", stderr); exit(2)
+    fputs("Usage: Worklight [--demo-idle | --headless-idle | --simulate scenario.json | --glyph-sheet output.png | --menu-sheet directory]\n", stderr); exit(2)
 }

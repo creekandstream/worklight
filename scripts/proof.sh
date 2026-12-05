@@ -131,7 +131,7 @@ provider_checksums() (
 )
 bundled_provider_pngs() {
     local name pixels file
-    for name in codex claude grok; do
+    for name in codex claude grok grokbot; do
         for pixels in 18 36 54; do
             file="$name-$pixels.png"
             cmp "Resources/ProviderIcons/$file" "$app/Contents/Resources/ProviderIcons/$file" || return 1
@@ -140,7 +140,7 @@ bundled_provider_pngs() {
     done
 }
 check 'provider asset checksums' provider_checksums
-check 'all nine provider PNGs in the app bundle' bundled_provider_pngs
+check 'all twelve provider PNGs in the app bundle' bundled_provider_pngs
 if [[ $has_platform_path == 1 ]]; then
     check 'swift test' swift test -j 2 --disable-sandbox --manifest-cache local
 else
@@ -156,6 +156,20 @@ glyph_sheet() {
     echo "$sheet ($(stat -f %z "$sheet") bytes)"
 }
 check 'padded glyphs and 1x/2x PNG sheet with idle and provider marks' glyph_sheet
+menu_sheets() {
+    local file renderer=.build/menu-renderer
+    rm -f .build/menu-{light,dark}-{1,2}x.png || return 1
+    # AppKit can measure menus without a GUI session when run as a command-line tool.
+    mkdir -p "$renderer" &&
+        cp "$bin" "$renderer/Worklight" &&
+        cp -R "$app/Contents/Resources/ProviderIcons" "$renderer/" &&
+        "$renderer/Worklight" --menu-sheet .build || return 1
+    for file in .build/menu-{light,dark}-{1,2}x.png; do
+        [[ -s "$file" ]] || return 1
+        echo "$file ($(stat -f %z "$file") bytes)"
+    done
+}
+check 'menu width at most 320 pt and light/dark menu PNGs at 1x/2x' menu_sheets
 no_mark_export() {
     local result
     /usr/bin/grep -Frl -- '--export-mark' Sources/Worklight/
@@ -172,11 +186,7 @@ no_status_button_tint() {
 }
 check 'status button tint source scan' no_status_button_tint
 check 'temporary HOME hook lifecycle' /usr/bin/python3 -IB scripts/test-hooks.py
-if /bin/ps -o pid= -p "$$" >/dev/null 2>&1; then
-    check '60-second idle CPU below 2%' /usr/bin/python3 -IB scripts/idle.py "$bin"
-else
-    skip '60-second idle CPU below 2% (ps sampling unavailable)'
-fi
+check '60-second headless idle CPU below 2% and no status item' /usr/bin/python3 -IB scripts/idle.py "$bin"
 check 'product files and commit messages' hygiene
 check 'no git remote or public Worklight origin only' public_remote
 check 'no personal machine details in tracked text files' no_machine_details

@@ -110,7 +110,7 @@ struct Checks {
     }
 
     private static func statusPresentation() throws {
-        let providerNames: [Agent: String] = [.codex: "codex", .claude: "claude", .grok: "grok"]
+        let providerNames: [Agent: String] = [.codex: "codex", .claude: "claude", .grok: "grok", .bot: "grokbot"]
         for agent in Agent.allCases {
             try check(providerIconResourceName(for: agent) == providerNames[agent],
                       "\(agent.rawValue) maps to the expected provider resource or drawn glyph")

@@ -1,0 +1,277 @@
+import AppKit
+import WorklightCore
+
+// AppKit adds its own margins around custom menu items.
+private let itemWidth: CGFloat = 312
+private let inset: CGFloat = 14
+
+private func drawMenuText(_ text: String, in rect: NSRect, font: NSFont, color: NSColor,
+                          alignment: NSTextAlignment = .left, truncate: NSLineBreakMode = .byTruncatingTail) {
+    guard !text.isEmpty else { return }
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.alignment = alignment
+    paragraph.lineBreakMode = truncate
+    let lineHeight = ceil(font.ascender - font.descender + font.leading)
+    let line = NSRect(x: rect.minX, y: rect.midY - lineHeight / 2, width: rect.width, height: lineHeight)
+    (text as NSString).draw(with: line, options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: [
+        .font: font, .foregroundColor: color, .paragraphStyle: paragraph
+    ])
+}
+
+final class SessionMenuView: NSView {
+    private let icon: NSImage
+    private var name = "", state = "", timer = ""
+    private var dot = NSColor.secondaryLabelColor
+
+    init(icon: NSImage) {
+        self.icon = icon
+        super.init(frame: NSRect(x: 0, y: 0, width: itemWidth, height: 44))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.menuItem)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(_ row: Row, now: Double, showTimer: Bool) {
+        let name = row.project.isEmpty ? row.agent.rawValue : row.project
+        let state: String
+        let dot: NSColor
+        switch row.state {
+        case .working: (state, dot) = ("Working", .systemGreen)
+        case .waiting: (state, dot) = ("Needs you", .systemOrange)
+        case .done: (state, dot) = ("Done", .systemBlue)
+        case .open: (state, dot) = ("App open", .secondaryLabelColor)
+        }
+        let timer = showTimer && row.state != .open ? elapsed(now - row.enteredAt) : ""
+        if self.name != name || self.state != state {
+            self.name = name
+            self.state = state
+            self.dot = dot
+            let label = "\(name), \(state)"
+            setAccessibilityLabel(label)
+            enclosingMenuItem?.title = label
+        }
+        self.timer = timer
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let selected = enclosingMenuItem?.isHighlighted == true
+        let primary = selected ? NSColor.selectedMenuItemTextColor : .labelColor
+        let secondary = selected ? primary : NSColor.secondaryLabelColor
+        if selected {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 0), xRadius: 5, yRadius: 5).fill()
+        }
+
+        let iconRect = NSRect(x: inset, y: 13, width: 18, height: 18)
+        if let context = NSGraphicsContext.current?.cgContext {
+            context.saveGState()
+            context.clip(to: iconRect)
+            context.beginTransparencyLayer(auxiliaryInfo: nil)
+            icon.draw(in: iconRect)
+            context.setBlendMode(.sourceIn)
+            context.setFillColor(primary.cgColor)
+            context.fill(iconRect)
+            context.endTransparencyLayer()
+            context.restoreGState()
+        }
+
+        let textX = inset + 30
+        let right = bounds.width - inset
+        let timerWidth: CGFloat = timer.isEmpty ? 0 : 39
+        drawMenuText(name, in: NSRect(x: textX, y: 22, width: right - textX - timerWidth, height: 18),
+                     font: .boldSystemFont(ofSize: 14), color: primary, truncate: .byTruncatingMiddle)
+        drawMenuText(timer, in: NSRect(x: right - timerWidth, y: 22, width: timerWidth, height: 18),
+                     font: .monospacedDigitSystemFont(ofSize: 11, weight: .regular), color: secondary, alignment: .right)
+        let dotRect = NSRect(x: textX, y: 10, width: 7, height: 7)
+        dot.setFill()
+        let circle = NSBezierPath(ovalIn: dotRect)
+        circle.fill()
+        if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast || selected {
+            primary.setStroke()
+            circle.lineWidth = 1
+            circle.stroke()
+        }
+        drawMenuText(state, in: NSRect(x: textX + 11, y: 5, width: right - textX - 11, height: 17),
+                     font: .systemFont(ofSize: 12), color: secondary)
+    }
+
+    override func mouseDown(with event: NSEvent) {}
+
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { _ = activate() }
+    }
+
+    override func accessibilityPerformPress() -> Bool { activate() }
+
+    private func activate() -> Bool {
+        guard let item = enclosingMenuItem, item.isEnabled,
+              let menu = item.menu, menu.index(of: item) >= 0 else { return false }
+        let index = menu.index(of: item)
+        menu.cancelTracking()
+        menu.performActionForItem(at: index)
+        return true
+    }
+}
+
+final class UsageMenuView: NSView {
+    private static let time = DateFormatter()
+    private static let weekdayTime = DateFormatter()
+    private var updated = ""
+    private var windows: [(name: String, remaining: Int?, reset: String)] = []
+
+    override init(frame: NSRect) {
+        super.init(frame: NSRect(x: 0, y: 0, width: itemWidth, height: 62))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // Returns whether any usage window is current.
+    func update(_ usage: Usage?, now: Double) -> Bool {
+        let limits = [(300, "5-hour"), (10080, "Weekly")].map { ($1, usage?.window($0, now: now)) }
+        guard let usage = usage, limits.contains(where: { $0.1 != nil }) else { return false }
+        updated = "updated \(elapsed(now - usage.at)) ago"
+        Self.time.setLocalizedDateFormatFromTemplate("jm")
+        Self.weekdayTime.setLocalizedDateFormatFromTemplate("EEEjm")
+        windows = limits.map { name, window in
+            guard let window = window else { return (name, nil, "Unavailable") }
+            let date = Date(timeIntervalSince1970: window.resets_at)
+            let sameDay = Calendar.current.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now))
+            let time = (sameDay ? Self.time : Self.weekdayTime).string(from: date)
+            return (name, window.remaining, "resets \(time)")
+        }
+        let details = windows.map { window in
+            let percent = window.remaining.map { "\($0)% remaining, " } ?? ""
+            return "\(window.name), \(percent)\(window.reset)"
+        }
+        setAccessibilityLabel((["Codex usage", updated] + details).joined(separator: ", "))
+        needsDisplay = true
+        return true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let font = NSFont.systemFont(ofSize: 11)
+        let secondary = NSColor.secondaryLabelColor
+        let right = bounds.width - inset
+        drawMenuText("Codex usage", in: NSRect(x: inset, y: 42, width: 115, height: 17),
+                     font: .systemFont(ofSize: 12, weight: .medium), color: .labelColor)
+        drawMenuText(updated, in: NSRect(x: right - 140, y: 42, width: 140, height: 17),
+                     font: font, color: secondary, alignment: .right)
+        for (index, window) in windows.enumerated() {
+            let y = CGFloat(23 - index * 18)
+            drawMenuText(window.name, in: NSRect(x: inset, y: y, width: 56, height: 17), font: font, color: secondary)
+            if let remaining = window.remaining {
+                let bar = NSRect(x: inset + 58, y: y + 5, width: 76, height: 7)
+                let track = NSBezierPath(roundedRect: bar, xRadius: 3.5, yRadius: 3.5)
+                NSColor.separatorColor.setFill()
+                track.fill()
+                if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+                    secondary.setStroke()
+                    track.stroke()
+                }
+                if remaining > 0 {
+                    let fill = NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(remaining) / 100, height: bar.height)
+                    NSColor.labelColor.setFill()
+                    NSBezierPath(roundedRect: fill, xRadius: min(3.5, fill.width / 2), yRadius: 3.5).fill()
+                }
+                drawMenuText("\(remaining)%", in: NSRect(x: bar.maxX + 6, y: y, width: 34, height: 17),
+                             font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: .labelColor)
+            }
+            drawMenuText(window.reset, in: NSRect(x: right - 116, y: y, width: 116, height: 17),
+                         font: font, color: secondary, alignment: .right)
+        }
+    }
+}
+
+private enum MenuSheetError: LocalizedError {
+    case width(CGFloat), fixture, bitmap
+
+    var errorDescription: String? {
+        switch self {
+        case .width(let width): return "Menu width \(width) pt is outside the 1–320 pt range"
+        case .fixture: return "Could not prepare the menu fixture"
+        case .bitmap: return "Could not render the menu PNG"
+        }
+    }
+}
+
+func writeMenuSheets(in directory: URL) throws {
+    let calendar = Calendar.current
+    guard let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 20)),
+          let hours = calendar.date(bySettingHour: 21, minute: 13, second: 0, of: date),
+          let week = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 3, minute: 17))
+    else { throw MenuSheetError.fixture }
+    let now = date.timeIntervalSince1970
+    let limits = """
+    {"type":"event_msg","payload":{"type":"token_count","rate_limits":{
+      "primary":{"used_percent":4,"window_minutes":300,"resets_at":\(hours.timeIntervalSince1970)},
+      "secondary":{"used_percent":30,"window_minutes":10080,"resets_at":\(week.timeIntervalSince1970)}
+    }}}
+    """
+    let record = try JSONDecoder().decode(Record.self, from: Data(limits.utf8))
+    guard let usage = Usage(record, at: now - 120) else { throw MenuSheetError.fixture }
+
+    var model = Model()
+    for signal in [
+        Signal(.codex, "working", "creekandstream-very-long-project-name-worklight-work", .start, now - 39),
+        Signal(.grok, "review", "orchard", .approval, now - 16),
+        Signal(.codex, "done", "worklight", .completed, now - 120),
+        Signal(.bot, "app", "", .presence, now)
+    ] { _ = model.apply(signal, now: now, notify: false) }
+    let app = MenuApp(demo: false)
+    let menu = app.fixtureMenu(rows: model.display(at: now).rows, usage: usage, now: now)
+    let width = ceil(menu.size.width)
+    guard (1...320).contains(width) else { throw MenuSheetError.width(width) }
+    let items = menu.items.filter { !$0.isHidden }
+    let heights = items.map { $0.view?.frame.height ?? ($0.isSeparatorItem ? 10 : 26) }
+    let height = heights.reduce(12, +)
+    let bounds = NSRect(x: 0, y: 0, width: width, height: height)
+
+    for (name, appearanceName) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+        guard let appearance = NSAppearance(named: appearanceName) else { throw MenuSheetError.bitmap }
+        for scale in [1, 2] {
+            guard let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(width) * scale, pixelsHigh: Int(height) * scale,
+                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+            ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { throw MenuSheetError.bitmap }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            let cg = context.cgContext
+            cg.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            appearance.performAsCurrentDrawingAppearance {
+                cg.clear(bounds)
+                NSColor.windowBackgroundColor.setFill()
+                NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+                var y = height - 6
+                for (item, itemHeight) in zip(items, heights) {
+                    y -= itemHeight
+                    if let view = item.view {
+                        cg.saveGState()
+                        cg.translateBy(x: (width - view.bounds.width) / 2, y: y)
+                        view.draw(view.bounds)
+                        cg.restoreGState()
+                    } else if item.isSeparatorItem {
+                        NSColor.separatorColor.setFill()
+                        NSRect(x: 14, y: y + 5, width: width - 28, height: 1 / CGFloat(scale)).fill()
+                    } else {
+                        let rect = NSRect(x: 14, y: y, width: width - 28, height: itemHeight)
+                        drawMenuText(item.title, in: rect, font: .menuFont(ofSize: 0), color: .labelColor)
+                        if item.hasSubmenu {
+                            drawMenuText("›", in: rect, font: .menuFont(ofSize: 0), color: .labelColor, alignment: .right)
+                        }
+                    }
+                }
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            bitmap.size = bounds.size
+            guard let png = bitmap.representation(using: .png, properties: [:]) else { throw MenuSheetError.bitmap }
+            let file = directory.appendingPathComponent("menu-\(name)-\(scale)x.png")
+            try png.write(to: file, options: .atomic)
+        }
+    }
+    print("Menu width \(Int(width)) pt (maximum 320 pt)")
+}

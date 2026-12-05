@@ -3,26 +3,29 @@ import UserNotifications
 import WorklightCore
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
-    private var status: NSStatusItem!
+    private var status: NSStatusItem?
     private let menu = NSMenu(), settings = Settings()
     private let monitor: Monitor
     private var model = Model(), usage: Usage?, animation: Timer?, frame = 0
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
     private let emptySessions = NSMenuItem(title: "No active sessions", action: nil, keyEquivalent: "")
-    private var usageItems: (unavailable: NSMenuItem, windows: [NSMenuItem], updated: NSMenuItem)?
+    private var usageItems: (unavailable: NSMenuItem, details: NSMenuItem)?
+    private weak var highlightedView: NSView?
     private var center: UNUserNotificationCenter?
     private var glyphs: [GlyphKey: NSImage] = [:]
     private var appliedStatus: StatusButtonValues?
     private let debugStatus = ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1"
-    let demo: Bool
+    private let demo: Bool
     init(demo: Bool) {
         self.demo = demo
         monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        menu.delegate = self; status.menu = menu
+        logStatus("created status item")
+        menu.delegate = self
+        status?.menu = menu
         settings.changed = { [weak self] in self?.refresh() }
         if !demo && Bundle.main.bundleIdentifier != nil {
             center = UNUserNotificationCenter.current()
@@ -64,10 +67,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
 
     private func refresh(updateMenu: Bool = false) {
+        guard let button = status?.button else { return }
         model.options = settings.model
         let now = Date().timeIntervalSince1970
         let display = model.display(at: now)
-        if updateMenu { refreshMenu(rows: display.rows, now: now) }
+        if updateMenu { refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer")) }
         let moving = display.state == .working && settings.defaults.bool(forKey: "animation")
         if moving && animation == nil {
             let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
@@ -76,7 +80,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             }
             t.tolerance = 0.04; RunLoop.main.add(t, forMode: .common); animation = t
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
-        guard let button = status.button else { return }
         let highContrast = settings.defaults.bool(forKey: "highContrast")
         // Refreshes also run on the monitor tick when there is no animation.
         let appearance = button.effectiveAppearance
@@ -117,22 +120,32 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menuTimer == nil else { return }
+        rebuildMenu(showUsage: settings.defaults.bool(forKey: "usage"), options: settings.menu())
+        let now = Date().timeIntervalSince1970
+        refreshMenu(rows: model.display(at: now).rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"))
+    }
+
+    private func rebuildMenu(showUsage: Bool, options: NSMenu) {
         menu.removeAllItems()
         sessionItems.removeAll()
         menu.addItem(emptySessions)
         usageItems = nil
-        if settings.defaults.bool(forKey: "usage") {
+        if showUsage {
             menu.addItem(.separator())
             let unavailable = menu.addItem(withTitle: "Usage unavailable", action: nil, keyEquivalent: "")
-            let hours = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
-            let weekly = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
-            let updated = menu.addItem(withTitle: "", action: nil, keyEquivalent: "")
-            usageItems = (unavailable, [hours, weekly], updated)
+            let details = menu.addItem(withTitle: "Codex usage", action: nil, keyEquivalent: "")
+            details.view = UsageMenuView(frame: .zero)
+            usageItems = (unavailable, details)
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = settings.menu()
-        let now = Date().timeIntervalSince1970
-        refreshMenu(rows: model.display(at: now).rows, now: now)
+        menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = options
+    }
+
+    func fixtureMenu(rows: [Row], usage: Usage, now: Double) -> NSMenu {
+        self.usage = usage
+        rebuildMenu(showUsage: true, options: NSMenu())
+        refreshMenu(rows: rows, now: now, showTimer: true)
+        return menu
     }
     func menuWillOpen(_ menu: NSMenu) {
         menuTimer?.invalidate()
@@ -146,19 +159,21 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         menuTimer?.invalidate()
         menuTimer = nil
     }
-    private func refreshMenu(rows: [Row], now: Double) {
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        highlightedView?.needsDisplay = true
+        highlightedView = item?.view
+        highlightedView?.needsDisplay = true
+    }
+    private func refreshMenu(rows: [Row], now: Double, showTimer: Bool) {
         let identities = rows.map(MenuRowIdentity.init)
         if menuRowUpdate(from: Array(sessionItems.keys), to: identities) == .rebuild {
             rebuildSessionItems(identities)
         }
         if emptySessions.isHidden == rows.isEmpty { emptySessions.isHidden = !rows.isEmpty }
-        let showTimer = settings.defaults.bool(forKey: "timer")
         for (identity, row) in zip(identities, rows) {
-            guard let item = sessionItems[identity] else { continue }
-            let rendered = RenderedRow(row, now: now)
-            let title = menuRowTitle(rendered, showTimer: showTimer)
-            if item.title != title { item.title = title }
-            if item.toolTip != rendered.target { item.toolTip = rendered.target }
+            guard let item = sessionItems[identity], let view = item.view as? SessionMenuView else { continue }
+            view.update(row, now: now, showTimer: showTimer)
+            if item.toolTip != row.target { item.toolTip = row.target }
             item.representedObject = row
         }
         refreshUsage(now: now)
@@ -173,7 +188,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         for (index, identity) in identities.enumerated() {
             let item = oldItems[identity] ?? NSMenuItem(title: "", action: #selector(openRow), keyEquivalent: "")
             if oldItems[identity] == nil {
-                item.image = glyph(for: GlyphKey(agent: identity.agent))
+                item.view = SessionMenuView(icon: glyph(for: GlyphKey(agent: identity.agent)))
                 item.target = self
             }
             if item !== preserved { menu.insertItem(item, at: index) }
@@ -181,27 +196,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         }
     }
     private func refreshUsage(now: Double) {
-        guard let items = usageItems else { return }
-        let windows = [(300, "5 hours"), (10080, "Weekly")].map { minutes, name in
-            (name, usage?.window(minutes, now: now))
-        }
-        let available = windows.contains { $0.1 != nil }
+        guard let items = usageItems, let view = items.details.view as? UsageMenuView else { return }
+        let available = view.update(usage, now: now)
         if items.unavailable.isHidden != available { items.unavailable.isHidden = available }
-        for item in items.windows + [items.updated] where item.isHidden == available {
-            item.isHidden = !available
-        }
-        guard available, let usage = usage else { return }
-        for (item, window) in zip(items.windows, windows) {
-            let (name, value) = window
-            var title = "Codex \(name) · unavailable"
-            if let value = value {
-                let date = DateFormatter.localizedString(from: Date(timeIntervalSince1970: value.resets_at), dateStyle: .short, timeStyle: .short)
-                title = "Codex \(name) · \(value.remaining)% remaining · resets \(date)"
-            }
-            if item.title != title { item.title = title }
-        }
-        let updated = "Updated \(elapsed(now - usage.at)) ago"
-        if items.updated.title != updated { items.updated.title = updated }
+        if items.details.isHidden == available { items.details.isHidden = !available }
     }
     @objc private func openRow(_ item: NSMenuItem) {
         guard let r = item.representedObject as? Row else { return }
