@@ -89,6 +89,12 @@ else
     skip 'swift build -c release (SwiftPM needs the Xcode platform path; Command Line Tools only; covered by the swiftc bundle build)'
 fi
 check 'ad-hoc bundle, LSUIElement, x86_64 and build time' bundle
+bundled_app_icon() {
+    cmp Resources/AppIcon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist") == AppIcon ]] || return 1
+    echo 'Bundled Contents/Resources/AppIcon.icns with CFBundleIconFile=AppIcon'
+}
+check 'app icon resource and bundle metadata' bundled_app_icon
 provider_checksums() (
     cd Resources/ProviderIcons && shasum -a 256 -c SHA256SUMS
 )

@@ -66,8 +66,12 @@ private struct Glyph {
             outline.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12))
             dot(x: 9, y: 9, diameter: 4)
         case nil:
-            outline.appendOval(in: NSRect(x: 3.75, y: 4.5, width: 10.5, height: 10.5))
-            line([(9, 3), (9, 4.5)])
+            outline.lineWidth = 1.5
+            outline.appendRoundedRect(NSRect(x: 4.5, y: 4.25, width: 9, height: 11), xRadius: 4.5, yRadius: 4.5)
+            line([(4.85, 7), (13.15, 7)])
+            line([(4.75, 12), (13.25, 12)])
+            dot(x: 9, y: 9.5, diameter: 2.6)
+            line([(6.5, 2.75), (11.5, 2.75)])
         }
     }
 

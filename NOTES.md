@@ -135,3 +135,5 @@ The app uses local files and passive hooks. It does not start app-server, query 
 The Codex, Claude, and Grok Build glyphs use monochrome marks from LobeHub’s MIT-licensed icons package. The marks belong to their respective owners and are suitable for personal local use. Review their use before any public release.
 
 “Worklight” needs a trademark search before public release. IBM used the name for a mobile platform it renamed in 2014.
+
+The Worklight app icon uses a cage lamp image generated with Grok and owned by Matthew.
