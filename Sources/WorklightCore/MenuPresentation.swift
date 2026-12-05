@@ -5,7 +5,7 @@ public enum MenuBarTint {
 }
 
 public func menuBarTint(for state: State?, customColor: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)?) -> MenuBarTint {
-    guard let state = state, state != .open else { return .template }
+    guard state != nil else { return .template }
     guard let color = customColor else { return .system }
 
     func linear(_ channel: CGFloat) -> CGFloat {
@@ -27,7 +27,7 @@ public func menuBarTint(for state: State?, customColor: (red: CGFloat, green: CG
 
 public func menuRowTitle(_ row: RenderedRow, showTimer: Bool) -> String {
     let agent = row.agent.rawValue
-    if row.state == .open { return "\(agent) — app open" }
+    if row.state == .open { return "\(agent) — \(row.action)" }
 
     let name = row.project == agent ? agent : "\(agent) · \(row.project)"
     let timer = showTimer ? " · \(row.timer)" : ""

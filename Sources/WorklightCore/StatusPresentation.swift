@@ -48,7 +48,7 @@ public enum GlyphRendering: Hashable {
 
 public func statusGlyphRendering(for state: State?, resolvedColor: StatusRGBA?, onDarkBar: Bool,
                                  highContrast: Bool = false) -> GlyphRendering {
-    guard !highContrast, let state = state, state != .open, let color = resolvedColor,
+    guard !highContrast, state != nil, let color = resolvedColor,
           color.contrasts(with: CGFloat(onDarkBar ? 30 : 230) / 255) else { return .template }
     return .colored(color)
 }
@@ -86,18 +86,24 @@ public struct StatusButtonChanges: OptionSet {
 public struct StatusButtonValues {
     public let image: GlyphKey
     public let title: String
+    private let state: State?
+    public var titleColor: StatusRGBA? { image.rendering.color }
     public var showsTitle: Bool { !title.isEmpty }
-    public var accessibilityLabel: String { showsTitle ? title : "Worklight" }
+    public var accessibilityLabel: String {
+        if showsTitle { return title }
+        return state == .open ? "Worklight, \(State.open.label)" : "Worklight"
+    }
 
-    public init(image: GlyphKey, title: String) {
+    public init(image: GlyphKey, title: String, state: State? = nil) {
         self.image = image
         self.title = title
+        self.state = state
     }
 
     public func changes(from previous: Self?) -> StatusButtonChanges {
         var changes: StatusButtonChanges = []
         if previous?.image != image { changes.insert(.image) }
-        if previous?.title != title || (showsTitle && previous?.image.rendering != image.rendering) {
+        if previous?.title != title || (showsTitle && previous?.titleColor != titleColor) {
             changes.insert(.title)
         }
         if previous?.showsTitle != showsTitle { changes.insert(.imagePosition) }

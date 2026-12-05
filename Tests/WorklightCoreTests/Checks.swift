@@ -18,8 +18,7 @@ struct Checks {
         try check(m.display(at: 0).title.isEmpty, "quiet idle")
         let mediumGray: (CGFloat, CGFloat, CGFloat, CGFloat) = (0.48, 0.48, 0.48, 1)
         try check(menuBarTint(for: m.display(at: 0).state, customColor: nil) == .template, "idle uses template tint")
-        try check(menuBarTint(for: .open, customColor: mediumGray) == .template, "app open uses template tint")
-        for state in [State.working, .waiting, .done] {
+        for state in [State.working, .waiting, .done, .open] {
             try check(menuBarTint(for: state, customColor: nil) == .system, "active state uses the dynamic default")
             try check(menuBarTint(for: state, customColor: mediumGray) == .custom, "custom tint contrasts with both bars")
             try check(menuBarTint(for: state, customColor: (0.02, 0.02, 0.02, 1)) == .template, "near-black tint fails on a dark bar")
@@ -34,7 +33,7 @@ struct Checks {
         }
         let openTitle = menuRowTitle(RenderedRow(openRow, now: 15), showTimer: true)
         try check(openRow.project == "Grok Bot" && openRow.target == "Open Grok Bot", "presence falls back to the app name and launch target")
-        try check(openTitle == "Grok Bot — app open", "app-open title omits repeated name, target and timer")
+        try check(openTitle == "Grok Bot — Available", "Available title omits repeated name, target and timer")
 
         _ = presence.apply(Signal(.desktop, "active", "", .start, 10), now: 10)
         guard let activeRow = presence.display(at: 10).rows.first else {
@@ -121,7 +120,7 @@ struct Checks {
         let green = StatusRGBA(red: 0.19, green: 0.82, blue: 0.35, alpha: 1)
         let black = StatusRGBA(red: 0, green: 0, blue: 0, alpha: 1)
         let translucent = StatusRGBA(red: 0, green: 0.48, blue: 1, alpha: 0.2)
-        for state in [State.working, .waiting, .done] {
+        for state in [State.working, .waiting, .done, .open] {
             try check(statusGlyphRendering(for: state, resolvedColor: blue, onDarkBar: true) == .colored(blue),
                       "active states draw in the passing color")
             for color in [black, translucent, nil] {
@@ -129,10 +128,12 @@ struct Checks {
                           "missing or low-contrast colors use the template")
             }
         }
-        for state in [State.open, nil] {
-            try check(statusGlyphRendering(for: state, resolvedColor: blue, onDarkBar: true) == .template,
-                      "idle and app-open use the template even with a passing color")
-        }
+        try check(statusGlyphRendering(for: nil, resolvedColor: green, onDarkBar: true) == .template,
+                  "idle uses the template even with a passing color")
+        try check(statusGlyphRendering(for: .open, resolvedColor: green, onDarkBar: true) == .colored(green),
+                  "Available renders green on a dark bar")
+        try check(statusGlyphRendering(for: .open, resolvedColor: green, onDarkBar: true, highContrast: true) == .template,
+                  "Available uses the template in high contrast")
         try check(statusGlyphRendering(for: .working, resolvedColor: black, onDarkBar: false) == .colored(black),
                   "contrast uses the current bar appearance")
         try check(statusGlyphRendering(for: .working, resolvedColor: blue, onDarkBar: true, highContrast: true) == .template,
@@ -154,6 +155,13 @@ struct Checks {
 
         let idle = StatusButtonValues(image: GlyphKey(agent: nil), title: "")
         let running = StatusButtonValues(image: runningKey, title: "1 running")
+        let available = StatusButtonValues(image: otherColor, title: "", state: .open)
+        try check(available.accessibilityLabel == "Worklight, Available", "the Available glyph has a state label")
+        let needsYou = StatusButtonValues(image: otherColor, title: "1 needs you")
+        for values in [running, needsYou] {
+            try check(values.titleColor == values.image.rendering.color && values.titleColor != nil,
+                      "the status title uses the glyph color")
+        }
         let animated = StatusButtonValues(image: next, title: "1 running")
         let highContrast = StatusButtonValues(image: fallback, title: "1 running")
         let twoRunning = StatusButtonValues(image: next, title: "2 running")

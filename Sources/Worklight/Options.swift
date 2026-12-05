@@ -3,15 +3,35 @@ import ServiceManagement
 import WorklightCore
 
 final class Settings: NSObject {
-    let defaults = UserDefaults.standard
+    let defaults: UserDefaults
     let supportURL = ""
-    let palette: [(State, NSColor)] = [(.working, .systemBlue), (.waiting, .systemOrange), (.done, .systemGreen), (.open, .secondaryLabelColor)]
+    let palette: [(State, NSColor)] = [(.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)]
     var changed: (() -> Void)?
     private var editingColor: State?
-    override init() {
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         super.init()
         defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "None", "recent": 10, "start": 1320, "end": 420])
+        migrateColors()
+    }
+    private func migrateColors() {
+        let migrationKey = "statePaletteMigrated"
+        guard !defaults.bool(forKey: migrationKey) else { return }
+        let legacy: [(State, NSColor)] = [(.working, .systemBlue), (.done, .systemGreen), (.open, .secondaryLabelColor)]
+        let appearances: [NSAppearance.Name] = [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
+        for (state, oldColor) in legacy {
+            guard let saved = customColor(state) else { continue }
+            let matches = appearances.contains { name in
+                var resolved: NSColor?
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                    resolved = oldColor.usingColorSpace(.sRGB)
+                }
+                return saved == resolved
+            }
+            if matches { defaults.removeObject(forKey: "color." + state.rawValue) }
+        }
+        defaults.set(true, forKey: migrationKey)
     }
     var model: Options {
         var o = Options()
@@ -26,6 +46,9 @@ final class Settings: NSObject {
     }
     private func defaultColor(_ state: State?) -> NSColor? {
         palette.first { $0.0 == state }?.1
+    }
+    func rowTint(for state: State) -> NSColor {
+        customColor(state) ?? defaultColor(state) ?? .secondaryLabelColor
     }
     func statusTint(for state: State?) -> NSColor? {
         let custom = state.flatMap { customColor($0) }
@@ -70,7 +93,7 @@ final class Settings: NSObject {
         let times: [(String, Any)] = stride(from: 0, to: 1440, by: 30).map { (String(format: "%02d:%02d", $0 / 60, $0 % 60), $0) }
         choices(m, "Quiet hours start", "start", times); choices(m, "Quiet hours end", "end", times)
         let colors = NSMenu()
-        for (state, _) in palette where state != .open {
+        for (state, _) in palette {
             colors.addItem(item(state == .waiting ? "Attention…" : state.label + "…", #selector(pickColor), data: state.rawValue))
         }
         colors.addItem(item("Reset colors", #selector(resetColors)))

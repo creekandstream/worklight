@@ -19,7 +19,7 @@ public enum State: String, Codable {
         switch self { case .waiting: return 0; case .working: return 1; case .done: return 2; case .open: return 3 }
     }
     public var label: String {
-        switch self { case .waiting: return "Waiting"; case .working: return "Working"; case .done: return "Done"; case .open: return "app open" }
+        switch self { case .waiting: return "Waiting"; case .working: return "Working"; case .done: return "Done"; case .open: return "Available" }
     }
 }
 
@@ -61,7 +61,7 @@ public struct Row: Codable {
         case .waiting: return "Review approval"
         case .working: return "Turn in progress"
         case .done: return "Turn completed"
-        case .open: return "app open"
+        case .open: return state.label
         }
     }
     public var target: String {

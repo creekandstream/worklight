@@ -32,21 +32,14 @@ final class SessionMenuView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(_ row: Row, now: Double, showTimer: Bool) {
+    func update(_ row: Row, now: Double, showTimer: Bool, dot: NSColor) {
         let name = row.project.isEmpty ? row.agent.rawValue : row.project
-        let state: String
-        let dot: NSColor
-        switch row.state {
-        case .working: (state, dot) = ("Working", .systemGreen)
-        case .waiting: (state, dot) = ("Needs you", .systemOrange)
-        case .done: (state, dot) = ("Done", .systemBlue)
-        case .open: (state, dot) = ("App open", .secondaryLabelColor)
-        }
+        let state = row.state == .waiting ? "Needs you" : row.state.label
+        self.dot = dot
         let timer = showTimer && row.state != .open ? elapsed(now - row.enteredAt) : ""
         if self.name != name || self.state != state {
             self.name = name
             self.state = state
-            self.dot = dot
             let label = "\(name), \(state)"
             setAccessibilityLabel(label)
             enclosingMenuItem?.title = label

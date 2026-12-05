@@ -9,6 +9,6 @@ let package = Package(
         .systemLibrary(name: "LibProc"),
         .target(name: "WorklightCore"),
         .executableTarget(name: "Worklight", dependencies: ["WorklightCore", "LibProc"]),
-        .testTarget(name: "WorklightCoreTests", dependencies: ["WorklightCore"])
+        .testTarget(name: "WorklightCoreTests", dependencies: ["WorklightCore", "Worklight"])
     ]
 )

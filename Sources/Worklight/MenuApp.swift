@@ -95,7 +95,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         }
         let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast,
                            rendering: rendering, appearanceName: rendering == .template ? nil : appearance.name.rawValue)
-        let values = StatusButtonValues(image: key, title: display.title)
+        let values = StatusButtonValues(image: key, title: display.title, state: display.state)
         let changes = values.changes(from: appliedStatus)
         if changes.contains(.image) {
             button.image = glyph(for: key)
@@ -104,7 +104,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if changes.contains(.title) {
             button.attributedTitle = NSAttributedString(string: values.title, attributes: [
                 .font: NSFont.menuBarFont(ofSize: 0),
-                .foregroundColor: rendering.color?.appKitColor ?? NSColor.labelColor
+                .foregroundColor: values.titleColor?.appKitColor ?? NSColor.labelColor
             ])
             logStatus("title=\(String(reflecting: values.title))")
         }
@@ -172,7 +172,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if emptySessions.isHidden == rows.isEmpty { emptySessions.isHidden = !rows.isEmpty }
         for (identity, row) in zip(identities, rows) {
             guard let item = sessionItems[identity], let view = item.view as? SessionMenuView else { continue }
-            view.update(row, now: now, showTimer: showTimer)
+            view.update(row, now: now, showTimer: showTimer, dot: settings.rowTint(for: row.state))
             if item.toolTip != row.target { item.toolTip = row.target }
             item.representedObject = row
         }

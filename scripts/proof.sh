@@ -39,13 +39,14 @@ clt_tests() {
     cat > "$dir/main.swift" <<'SWIFT'
 import Foundation
 do {
+    try checkStateColors(); print("PASS state palette and saved-color migration")
     try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
     try Checks.adapters(); print("PASS evidence and fallback for six adapters")
     try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
 } catch { print("FAIL unit checks: \(error)"); exit(1) }
 SWIFT
     swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 2 -I "$dir" -L "$dir" -lWorklightCore \
-        Tests/WorklightCoreTests/Checks.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
+        Sources/Worklight/Options.swift Tests/WorklightCoreTests/{Checks,StateColors}.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
 }
 simulate() {
     "$bin" --simulate Fixtures/approval.json >.build/approval-result.json || return 1
@@ -60,7 +61,8 @@ assert rows[0]["id"] == "first" and rows[0]["target"] == "codex resume first"
 assert [(r["id"], r["state"], r["project"]) for r in rows if r["agent"] == "Codex"] == [
     ("first", "needs-you", "orchard"), ("second", "working", "orchard")]
 assert len({r["agent"] for r in rows}) == 6
-assert all(r["action"] == "app open" for r in rows if r["state"] == "app-open")
+available = [r for r in rows if r["state"] == "app-open"]
+assert available and all(r["action"] == "Available" for r in available)
 print('1 needs you | first: codex resume first | second: working | 1 alert | 6 agents')
 PY
 }
