@@ -96,6 +96,14 @@ else
     check 'same unit checks via Command Line Tools' clt_tests
 fi
 check 'six-agent simulation and two-session acceptance' simulate
+glyph_sheet() {
+    local sheet=.debug/glyph-sheet.png
+    mkdir -p .debug &&
+        "$bin" --glyph-sheet "$sheet" &&
+        [[ -s "$sheet" ]] || return 1
+    echo "$sheet ($(stat -f %z "$sheet") bytes)"
+}
+check 'seven distinct padded glyphs and 1x/2x PNG sheet' glyph_sheet
 check 'offline source scan' network
 no_status_button_tint() {
     local result
