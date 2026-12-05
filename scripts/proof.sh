@@ -89,6 +89,21 @@ else
     skip 'swift build -c release (SwiftPM needs the Xcode platform path; Command Line Tools only; covered by the swiftc bundle build)'
 fi
 check 'ad-hoc bundle, LSUIElement, x86_64 and build time' bundle
+provider_checksums() (
+    cd Resources/ProviderIcons && shasum -a 256 -c SHA256SUMS
+)
+bundled_provider_pngs() {
+    local name pixels file
+    for name in codex claude grok; do
+        for pixels in 18 36 54; do
+            file="$name-$pixels.png"
+            cmp "Resources/ProviderIcons/$file" "$app/Contents/Resources/ProviderIcons/$file" || return 1
+            echo "Bundled $file"
+        done
+    done
+}
+check 'provider asset checksums' provider_checksums
+check 'all nine provider PNGs in the app bundle' bundled_provider_pngs
 if [[ $has_platform_path == 1 ]]; then
     check 'swift test' swift test -j 2 --disable-sandbox --manifest-cache local
 else
@@ -103,7 +118,7 @@ glyph_sheet() {
         [[ -s "$sheet" ]] || return 1
     echo "$sheet ($(stat -f %z "$sheet") bytes)"
 }
-check 'seven distinct padded glyphs and 1x/2x PNG sheet' glyph_sheet
+check 'padded drawn glyphs and 1x/2x PNG sheet with provider marks' glyph_sheet
 check 'offline source scan' network
 no_status_button_tint() {
     local result

@@ -17,8 +17,10 @@ else
 fi
 app="$PWD/out/Worklight.app"
 mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/Resources/ProviderIcons"
 cp "$binary" "$app/Contents/MacOS/Worklight"
 cp scripts/Info.plist "$app/Contents/Info.plist"
+cp Resources/ProviderIcons/* "$app/Contents/Resources/ProviderIcons/"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 echo "open \"$app\""

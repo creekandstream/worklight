@@ -110,6 +110,13 @@ struct Checks {
     }
 
     private static func statusPresentation() throws {
+        let providerNames: [Agent: String] = [.codex: "codex", .claude: "claude", .grok: "grok"]
+        for agent in Agent.allCases {
+            try check(providerIconResourceName(for: agent) == providerNames[agent],
+                      "\(agent.rawValue) maps to the expected provider resource or drawn glyph")
+        }
+        try check(providerIconResourceName(for: nil) == nil, "idle uses a drawn glyph")
+
         let blue = StatusRGBA(red: 0, green: 0.48, blue: 1, alpha: 1)
         let green = StatusRGBA(red: 0.19, green: 0.82, blue: 0.35, alpha: 1)
         let black = StatusRGBA(red: 0, green: 0, blue: 0, alpha: 1)

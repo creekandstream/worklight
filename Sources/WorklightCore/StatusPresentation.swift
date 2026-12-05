@@ -1,5 +1,14 @@
 import Foundation
 
+public func providerIconResourceName(for agent: Agent?) -> String? {
+    switch agent {
+    case .codex: return "codex"
+    case .claude: return "claude"
+    case .grok: return "grok"
+    case .bot, .desktop, .dot, nil: return nil
+    }
+}
+
 public struct StatusRGBA: Hashable {
     public let red: CGFloat
     public let green: CGFloat

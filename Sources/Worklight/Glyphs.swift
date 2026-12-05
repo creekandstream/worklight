@@ -2,6 +2,35 @@ import AppKit
 import WorklightCore
 
 private let glyphSide: CGFloat = 18
+private let providerScales = [1, 2, 3]
+private let providerGlyphs: [Agent: NSImage] = {
+    var images: [Agent: NSImage] = [:]
+    for agent in Agent.allCases {
+        guard let name = providerIconResourceName(for: agent) else { continue }
+        let image = NSImage(size: NSSize(width: glyphSide, height: glyphSide))
+        for scale in providerScales {
+            let pixels = Int(glyphSide) * scale
+            guard let url = Bundle.main.url(forResource: "\(name)-\(pixels)", withExtension: "png",
+                                            subdirectory: "ProviderIcons"),
+                  let data = try? Data(contentsOf: url),
+                  let bitmap = NSBitmapImageRep(data: data),
+                  bitmap.pixelsWide == pixels, bitmap.pixelsHigh == pixels, bitmap.hasAlpha,
+                  bitmap.cgImage != nil else {
+                if ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1" {
+                    fputs("Worklight glyphs: could not load ProviderIcons/\(name)-\(pixels).png; using drawn \(name) glyph\n",
+                          stderr)
+                }
+                break
+            }
+            bitmap.size = image.size
+            image.addRepresentation(bitmap)
+        }
+        guard image.representations.count == providerScales.count else { continue }
+        image.isTemplate = true
+        images[agent] = image
+    }
+    return images
+}()
 
 private struct Glyph {
     let outline = NSBezierPath()
@@ -68,13 +97,20 @@ extension StatusRGBA {
 }
 
 func renderGlyph(_ key: GlyphKey) -> NSImage {
+    let provider = key.agent.flatMap { providerGlyphs[$0] }
+    if let provider = provider, !key.highContrast, key.rendering == .template, key.frame == 0 {
+        return provider
+    }
     let size = key.highContrast ? NSSize(width: 22, height: 16) : NSSize(width: glyphSide, height: glyphSide)
     let image = NSImage(size: size)
     image.isTemplate = !key.highContrast && key.rendering == .template
-    let glyph = Glyph(key.agent)
+    let glyph = provider == nil ? Glyph(key.agent) : nil
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
-    let stroke = key.rendering.color?.appKitColor ?? .black
-    for scale in [1, 2] {
+    let color = key.highContrast ? NSColor.black : key.rendering.color?.appKitColor ?? .black
+    let ink = color.withAlphaComponent(color.alphaComponent * alpha[key.frame])
+    let markBounds = NSRect(x: 0, y: 0, width: glyphSide, height: glyphSide)
+    let scales = provider == nil ? [1, 2] : providerScales
+    for scale in scales {
         guard let bitmap = glyphBitmap(width: Int(size.width) * scale, height: Int(size.height) * scale),
               let context = NSGraphicsContext(bitmapImageRep: bitmap) else { continue }
 
@@ -84,15 +120,29 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         cg.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
         let bounds = NSRect(origin: .zero, size: size)
         cg.clear(bounds)
+        cg.saveGState()
         if key.highContrast {
-            NSColor.white.setFill()
-            NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
             let glyphScale: CGFloat = 0.75
             cg.translateBy(x: (size.width - glyphSide * glyphScale) / 2,
                            y: (size.height - glyphSide * glyphScale) / 2)
             cg.scaleBy(x: glyphScale, y: glyphScale)
         }
-        glyph.draw(in: stroke.withAlphaComponent(stroke.alphaComponent * alpha[key.frame]))
+        if let source = provider?.representations.first(where: { $0.pixelsWide == Int(glyphSide) * scale })
+            as? NSBitmapImageRep, let pixels = source.cgImage {
+            cg.draw(pixels, in: markBounds)
+            cg.setBlendMode(.sourceIn)
+            cg.setFillColor(ink.cgColor)
+            cg.fill(markBounds)
+        } else {
+            glyph?.draw(in: ink)
+        }
+        cg.restoreGState()
+        if key.highContrast {
+            cg.setBlendMode(.destinationOver)
+            cg.setFillColor(NSColor.white.cgColor)
+            cg.addPath(CGPath(roundedRect: bounds, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            cg.fillPath()
+        }
         NSGraphicsContext.restoreGraphicsState()
         bitmap.size = size
         image.addRepresentation(bitmap)

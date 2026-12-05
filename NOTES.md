@@ -132,4 +132,6 @@ The fallback freshness limits are engineering defaults pending calibration. Work
 
 The app uses local files and passive hooks. It does not start app-server, query accounts or install a status-line command. The Grok adapter relies on the matched hook to raise an alert since Job 1 did not establish onscreen timing from the event file alone. Claude Stop confirmation and desktop attribution need the version-specific checks in LIVE-CHECKLIST.md.
 
+The Codex, Claude, and Grok Build glyphs use monochrome marks from LobeHub’s MIT-licensed icons package. The marks belong to their respective owners and are suitable for personal local use. Review their use before any public release.
+
 “Worklight” needs a trademark search before public release. IBM used the name for a mobile platform it renamed in 2014.
