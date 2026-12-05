@@ -1,4 +1,3 @@
 # Worklight
-
-Native macOS menu bar app that tells you when an AI agent needs you.
-Private local repo (Creek and Stream). Nothing is pushed.
+A native macOS menu bar app that shows which AI agent needs your approval and takes you back to its session.
+Private local repository for Creek and Stream.
