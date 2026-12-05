@@ -8,3 +8,4 @@ out/
 token.json
 tokens.json
 .swiftpm/
+TASK-queue-*.md

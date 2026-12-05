@@ -1,10 +1,10 @@
-# Worklight live checks for Matthew
+# Worklight live checks
 
-- [ ] Open the signed app in a logged-in session, allow notifications, and confirm the menu bar light appears.
-- [ ] Icon visible by eye on both displays, idle, app-open and working; then with High-contrast icon on.
+- [ ] From the repository root in a logged-in session, run `open out/Worklight.app`, allow notifications, and confirm the menu bar light appears.
+- [ ] Icon visible by eye on each display, idle, app-open and working; then with High-contrast icon on.
 - [ ] Icon stays visible by eye through idle, app-open, working (blue), done (green), needs-you (orange).
 - [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude and grok installed.
-- [ ] Codex CLI (installed) — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
+- [ ] Codex CLI — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
 - [ ] Open the menu while Codex works; the Working timer ticks every second.
 - [ ] Confirm “1 needs you”, the correct project and session first, and a single sound and notification through repeated refreshes.
 - [ ] Click the waiting row, record which session opens and whether its original terminal gains focus, then resolve the prompt and start a second wait.
@@ -14,8 +14,8 @@
 - [ ] Codex desktop (unverified live) — repeat the two-thread check on a supported installation and verify the desktop link opens the selected thread.
 - [ ] Claude Code (unverified live) — on a supported installation, restart the client, confirm its loaded hooks from `~/.claude/settings.json`, then test allow, deny, continued Stop, final Stop, background work, cancellation and session resume.
 - [ ] Claude Mac app (unverified live) — repeat the Claude checks in local Desktop Code, verify desktop attribution and Open Claude, then compare ordinary Chat and cloud Code.
-- [ ] Grok Build (installed) — confirm the dedicated hook from `~/.grok/hooks/worklight.json` is loaded, compare a visible approval with an automatic decision, and verify resolve, completion, cancellation and exact resume with two sessions.
-- [ ] Grok Bot (installed) — open and quit the app, verifying “app open” at lowest priority and Open Grok Bot.
+- [ ] Grok Build — confirm the dedicated hook from `~/.grok/hooks/worklight.json` is loaded, compare a visible approval with an automatic decision, and verify resolve, completion, cancellation and exact resume with two sessions.
+- [ ] Grok Bot — open and quit the app, verifying “app open” at lowest priority and Open Grok Bot.
 - [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “app open” and Open ChatGPT.
 - [ ] Turn on mute, then quiet hours. Trigger a new wait during each and verify the row updates silently.
 - [ ] Run `scripts/hooks.sh remove` and verify Codex hooks.json, Claude settings.json and Grok hooks/worklight.json against their timestamped sibling backups, preserving later edits and removing newly created files.

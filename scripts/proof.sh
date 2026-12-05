@@ -72,9 +72,23 @@ network() {
     result=$?
     [[ $result == 1 ]]
 }
+public_remote() {
+    local remotes urls url
+    local allowed='^((https?|ssh)://(git@)?github\.com/|git@github\.com:)creekandstream/worklight(\.git)?/?$'
+    remotes=$(git remote) || return 1
+    [[ -z $remotes ]] && return 0
+    [[ $remotes == origin ]] || return 1
+    urls=$(git remote get-url --all origin) || return 1
+    while IFS= read -r url; do
+        [[ $url =~ $allowed ]] || return 1
+    done <<< "$urls"
+    urls=$(git remote get-url --push --all origin) || return 1
+    while IFS= read -r url; do
+        [[ $url =~ $allowed ]] || return 1
+    done <<< "$urls"
+}
 hygiene() {
     local tag='(Co''dex)' file rc
-    [[ -z $(git remote) ]] || return 1
     if git log --all --format=%B | /usr/bin/grep -Fq "$tag"; then return 1; fi
     while IFS= read -r -d '' file; do
         case "$file" in TASK-queue-*.md) continue ;; esac  # Queue input quotes the forbidden tag.
@@ -83,6 +97,14 @@ hygiene() {
         rc=$?
         [[ $rc == 1 ]] || return 1
     done < <(git ls-files --cached --others --exclude-standard -z -- . ':!.env' ':!**/.env' ':!*.pem' ':!*.key' ':!token.json' ':!tokens.json' ':!**/token.json' ':!**/tokens.json')
+}
+no_machine_details() {
+    # Keep literals split so the scan can include this script.
+    local pattern='/Us''ers/|Mac''Book|22H''730|192\.168\.'
+    local result
+    git grep -IlE "$pattern" -- . ':!.env' ':!**/.env' ':!*.pem' ':!*.key' ':!token.json' ':!tokens.json' ':!**/token.json' ':!**/tokens.json'
+    result=$?
+    [[ $result == 1 ]]
 }
 if [[ $has_platform_path == 1 ]]; then
     check 'swift build -c release' swift build -c release -j 2 --disable-sandbox --manifest-cache local
@@ -150,11 +172,22 @@ no_status_button_tint() {
 }
 check 'status button tint source scan' no_status_button_tint
 check 'temporary HOME hook lifecycle' /usr/bin/python3 -IB scripts/test-hooks.py
-check '60-second idle CPU below 2%' /usr/bin/python3 -IB scripts/idle.py "$bin"
-check 'product files, commit messages and empty git remote' hygiene
+if /bin/ps -o pid= -p "$$" >/dev/null 2>&1; then
+    check '60-second idle CPU below 2%' /usr/bin/python3 -IB scripts/idle.py "$bin"
+else
+    skip '60-second idle CPU below 2% (ps sampling unavailable)'
+fi
+check 'product files and commit messages' hygiene
+check 'no git remote or public Worklight origin only' public_remote
+check 'no personal machine details in tracked text files' no_machine_details
+if command -v gitleaks >/dev/null 2>&1; then
+    check 'gitleaks working tree scan' gitleaks detect --no-banner --redact --no-git
+else
+    skip 'gitleaks working tree scan (gitleaks unavailable)'
+fi
 echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot). Grok Build approval timing awaits the live checklist."
-echo "App: $app"
-echo "open \"$app\""
-echo "Manual hook installation: \"$PWD/scripts/hooks.sh\" install"
+echo 'App: out/Worklight.app'
+echo 'open out/Worklight.app'
+echo 'Manual hook installation: scripts/hooks.sh install'
 echo "Proof: $passed PASS, $skipped SKIP, $failed FAIL"
 [[ $failed == 0 ]]

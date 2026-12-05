@@ -1,55 +1,49 @@
+![Worklight app icon](Resources/Brand/worklight-logo-256.png)
+
 # Worklight
 
-Worklight is a native macOS menu bar app for Creek and Stream. It shows which agent needs an approval, the project it belongs to, and a way back to the session. Private until released. MIT licensed, copyright Creek and Stream LLC, 2026.
+Worklight is a macOS menu bar light for local AI coding agents. It shows when a session is working, needs you, or is done. Click the light to see sessions and open the associated tool or saved session.
 
-## Build
+| Agent | Detection |
+| --- | --- |
+| Codex | Task states verified for the CLI. Desktop click-through is unverified live. |
+| Grok Build | Task states verified from local session events. Live approval timing still needs a check. |
+| Claude Code | Task states use documented hooks and are unverified live. |
+| Grok Bot, Claude Mac app, ChatGPT Mac app (dot) | App-open presence. Claude desktop local Code hook handling is documented and unverified live. |
 
-On an Intel Mac running Ventura 13 or later with Swift 5.8, run from the repository root.
+See [detection notes](NOTES.md) for the evidence behind each status.
+
+## Build and run
+
+Requires macOS 13 Ventura or later and Swift 5.8 or later, available through Xcode or the Command Line Tools. From the repository root, run:
 
 ```sh
 scripts/build-app.sh
+open out/Worklight.app
 ```
 
-The script uses SwiftPM when the selected developer tools expose a macOS SDK platform. The Swift 5.8.1 Command Line Tools on the target Mac lack that platform. On that installation the script compiles the same sources with the installed Swift compiler and SDK. Both paths use two build jobs and create an ad-hoc signed, menu-bar-only app. With the full developer tools selected, the package commands follow.
+Run `scripts/proof.sh` for the build and automated checks. See the [live checklist](LIVE-CHECKLIST.md) for manual checks.
+
+## Optional hooks
+
+Codex rollouts and Grok Build session events work without hooks. Install hooks to let supported clients write local event receipts, including approval prompts.
 
 ```sh
-swift build -c release -j 2
-swift test -j 2
-```
-
-## Run
-
-The built bundle is `out/Worklight.app`.
-
-```sh
-open "out/Worklight.app"
-```
-
-Click the light for sessions, Codex usage and Options. Approval requests come first. A CLI row opens saved history in Terminal and may request permission to control Terminal. A Codex desktop thread uses its deep link when identifiable. A row labeled “Open” activates the named app. Resuming saved history can open another client. Focusing the terminal already displaying a prompt needs live verification.
-
-Options includes the recent-Done interval, state timers, usage, colors, animation, sounds, quiet hours, mute and login at startup. Equal quiet-hour endpoints silence alerts all day. Notifications depend on macOS permission. Codex usage shows the last locally observed percentage remaining and expires each window at its reset time.
-
-## Hooks
-
-Rollouts and Grok Build event files work without installing hooks. For live approval receipts, run these commands.
-
-```sh
-"scripts/hooks.sh" install
+scripts/hooks.sh install
 scripts/hooks.sh status
 scripts/hooks.sh remove
 ```
 
-Install merges passive command hooks into `~/.codex/hooks.json`, `~/.claude/settings.json` (shared by local desktop Code sessions) and `~/.grok/hooks/worklight.json`. Each existing configuration gets a private timestamped sibling backup before installation. Removal restores original bytes when the remaining settings match the original, retains unrelated edits, and deletes an empty configuration created by the installer. Keep the repository at its installed path until removing the hooks. Restart clients and review hook trust in the affected client. Grok Bot and dot use process presence.
-
-## Simulation and proof
-
-```sh
-out/Worklight.app/Contents/MacOS/Worklight --simulate Fixtures/approval.json
-scripts/proof.sh
-```
-
-The scenario runs without AppKit windows, notifications, agent calls or real session data. Its JSON includes the menu title, ordered rows, timers, click targets and alerts. The proof also exercises on-disk adapters and installs hooks under a temporary home. It prints each check and exits nonzero for any failed check, including an unavailable SwiftPM platform or an unavailable idle CPU sample. The CPU check requires a logged-in GUI session and permission to sample processes with `ps`. See [the live checklist](LIVE-CHECKLIST.md) for the hands-on checks.
+The installer backs up existing configuration files before adding Worklight handlers to `~/.codex/hooks.json`, `~/.claude/settings.json`, and `~/.grok/hooks/worklight.json`. Removal removes those handlers and preserves unrelated settings. Restart the affected clients after installation or removal, and review hook trust after installation. Keep the repository at the installed path until you remove the hooks.
 
 ## Privacy
 
-Worklight operates locally. It reads structural lifecycle fields, project basenames and local usage counters. It has no account, analytics or update service. Preferences are stored in UserDefaults. Installed hooks keep a private bounded history per session under `~/Library/Caches/Worklight/hooks`. Receipts contain event type, project basename, identifiers, timestamps and structural ownership/background flags. Old receipts are pruned on subsequent hook activity. Prompt text, replies, tool arguments and credentials are excluded. Agent configuration backups stay beside the originals. See [detection evidence and coverage](NOTES.md).
+Worklight runs locally with no network calls or telemetry. It reads agent lifecycle events, project basenames, and local usage counters. The hooks store a bounded history of event receipts locally. Receipts exclude prompts, replies, tool arguments, and credentials.
+
+## License
+
+[MIT License](LICENSE), copyright 2026 Creek and Stream LLC.
+
+## Trademarks
+
+Codex and OpenAI are trademarks of OpenAI; Claude and Anthropic are trademarks of Anthropic; Grok and xAI are trademarks of xAI. Icons come from LobeHub Icons (MIT) and are used only to identify each tool. Worklight isn't affiliated with or endorsed by any of them.
