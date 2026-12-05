@@ -191,6 +191,61 @@ private enum MenuSheetError: LocalizedError {
     }
 }
 
+private func writeSheet(to file: URL, bounds: NSRect, scale: Int, appearance: NSAppearance,
+                        draw: (CGContext) -> Void) throws {
+    guard let bitmap = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(bounds.width) * scale, pixelsHigh: Int(bounds.height) * scale,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { throw MenuSheetError.bitmap }
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    let cg = context.cgContext
+    cg.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+    appearance.performAsCurrentDrawingAppearance {
+        cg.clear(bounds)
+        draw(cg)
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    bitmap.size = bounds.size
+    guard let png = bitmap.representation(using: .png, properties: [:]) else { throw MenuSheetError.bitmap }
+    try png.write(to: file, options: .atomic)
+}
+
+private func writeMenuBarStates(in directory: URL) throws {
+    guard let appearance = NSAppearance(named: .darkAqua) else { throw MenuSheetError.bitmap }
+    var icons: [(String, NSImage)] = []
+    appearance.performAsCurrentDrawingAppearance {
+        for (state, tint) in Settings.palette {
+            guard let color = tint.usingColorSpace(.sRGB) else { continue }
+            let rgba = StatusRGBA(red: color.redComponent, green: color.greenComponent,
+                                  blue: color.blueComponent, alpha: color.alphaComponent)
+            let rendering = statusGlyphRendering(for: state, resolvedColor: rgba, onDarkBar: true)
+            guard case .colored = rendering else { continue }
+            let label = state == .waiting ? "Needs you" : state.label
+            icons.append((label, renderGlyph(GlyphKey(agent: .codex, rendering: rendering))))
+        }
+    }
+    guard icons.count == Settings.palette.count else { throw MenuSheetError.bitmap }
+
+    let bounds = NSRect(x: 0, y: 0, width: 320, height: 50)
+    let file = directory.appendingPathComponent("menubar-states-2x.png")
+    try writeSheet(to: file, bounds: bounds, scale: 2, appearance: appearance) { _ in
+        let shade: CGFloat = 30 / 255
+        NSColor(srgbRed: shade, green: shade, blue: shade, alpha: 1).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
+        let columnWidth = bounds.width / CGFloat(icons.count)
+        for (index, entry) in icons.enumerated() {
+            let (label, icon) = entry
+            let x = CGFloat(index) * columnWidth
+            icon.draw(at: NSPoint(x: x + (columnWidth - icon.size.width) / 2, y: 23),
+                      from: .zero, operation: .sourceOver, fraction: 1)
+            drawMenuText(label, in: NSRect(x: x, y: 5, width: columnWidth, height: 15),
+                         font: .systemFont(ofSize: 11), color: .labelColor, alignment: .center)
+        }
+    }
+}
+
 func writeMenuSheets(in directory: URL) throws {
     let calendar = Calendar.current
     guard let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 20)),
@@ -209,9 +264,9 @@ func writeMenuSheets(in directory: URL) throws {
 
     var model = Model()
     for signal in [
-        Signal(.codex, "working", "creekandstream-very-long-project-name-worklight-work", .start, now - 39),
-        Signal(.grok, "review", "orchard", .approval, now - 16),
-        Signal(.codex, "done", "worklight", .completed, now - 120),
+        Signal(.codex, "working", "my-app-internationalization-and-accessibility-dashboard", .start, now - 39),
+        Signal(.grok, "review", "api-server", .approval, now - 16),
+        Signal(.codex, "done", "web-client", .completed, now - 120),
         Signal(.bot, "app", "", .presence, now)
     ] { _ = model.apply(signal, now: now, notify: false) }
     let app = MenuApp(demo: false)
@@ -226,17 +281,8 @@ func writeMenuSheets(in directory: URL) throws {
     for (name, appearanceName) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
         guard let appearance = NSAppearance(named: appearanceName) else { throw MenuSheetError.bitmap }
         for scale in [1, 2] {
-            guard let bitmap = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: Int(width) * scale, pixelsHigh: Int(height) * scale,
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-            ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { throw MenuSheetError.bitmap }
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = context
-            let cg = context.cgContext
-            cg.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
-            appearance.performAsCurrentDrawingAppearance {
-                cg.clear(bounds)
+            let file = directory.appendingPathComponent("menu-\(name)-\(scale)x.png")
+            try writeSheet(to: file, bounds: bounds, scale: scale, appearance: appearance) { cg in
                 NSColor.windowBackgroundColor.setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
                 var y = height - 6
@@ -259,12 +305,8 @@ func writeMenuSheets(in directory: URL) throws {
                     }
                 }
             }
-            NSGraphicsContext.restoreGraphicsState()
-            bitmap.size = bounds.size
-            guard let png = bitmap.representation(using: .png, properties: [:]) else { throw MenuSheetError.bitmap }
-            let file = directory.appendingPathComponent("menu-\(name)-\(scale)x.png")
-            try png.write(to: file, options: .atomic)
         }
     }
+    try writeMenuBarStates(in: directory)
     print("Menu width \(Int(width)) pt (maximum 320 pt)")
 }

@@ -4,8 +4,9 @@ import WorklightCore
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     private var status: NSStatusItem?
-    private let menu = NSMenu(), settings = Settings()
-    private let monitor: Monitor
+    private let menu = NSMenu()
+    private lazy var settings = Settings()
+    private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     private var model = Model(), usage: Usage?, animation: Timer?, frame = 0
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
@@ -19,7 +20,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let demo: Bool
     init(demo: Bool) {
         self.demo = demo
-        monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -71,7 +71,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         model.options = settings.model
         let now = Date().timeIntervalSince1970
         let display = model.display(at: now)
-        if updateMenu { refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer")) }
+        if updateMenu {
+            refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
+                        tint: settings.rowTint)
+        }
         let moving = display.state == .working && settings.defaults.bool(forKey: "animation")
         if moving && animation == nil {
             let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
@@ -122,7 +125,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         guard menuTimer == nil else { return }
         rebuildMenu(showUsage: settings.defaults.bool(forKey: "usage"), options: settings.menu())
         let now = Date().timeIntervalSince1970
-        refreshMenu(rows: model.display(at: now).rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"))
+        refreshMenu(rows: model.display(at: now).rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
+                    tint: settings.rowTint)
     }
 
     private func rebuildMenu(showUsage: Bool, options: NSMenu) {
@@ -144,7 +148,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     func fixtureMenu(rows: [Row], usage: Usage, now: Double) -> NSMenu {
         self.usage = usage
         rebuildMenu(showUsage: true, options: NSMenu())
-        refreshMenu(rows: rows, now: now, showTimer: true)
+        refreshMenu(rows: rows, now: now, showTimer: true) { Settings.defaultColor($0) ?? .secondaryLabelColor }
         return menu
     }
     func menuWillOpen(_ menu: NSMenu) {
@@ -164,7 +168,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         highlightedView = item?.view
         highlightedView?.needsDisplay = true
     }
-    private func refreshMenu(rows: [Row], now: Double, showTimer: Bool) {
+    private func refreshMenu(rows: [Row], now: Double, showTimer: Bool, tint: (State) -> NSColor) {
         let identities = rows.map(MenuRowIdentity.init)
         if menuRowUpdate(from: Array(sessionItems.keys), to: identities) == .rebuild {
             rebuildSessionItems(identities)
@@ -172,7 +176,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if emptySessions.isHidden == rows.isEmpty { emptySessions.isHidden = !rows.isEmpty }
         for (identity, row) in zip(identities, rows) {
             guard let item = sessionItems[identity], let view = item.view as? SessionMenuView else { continue }
-            view.update(row, now: now, showTimer: showTimer, dot: settings.rowTint(for: row.state))
+            view.update(row, now: now, showTimer: showTimer, dot: tint(row.state))
             if item.toolTip != row.target { item.toolTip = row.target }
             item.representedObject = row
         }

@@ -5,7 +5,7 @@ import WorklightCore
 final class Settings: NSObject {
     let defaults: UserDefaults
     let supportURL = ""
-    let palette: [(State, NSColor)] = [(.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)]
+    static let palette: [(State, NSColor)] = [(.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)]
     var changed: (() -> Void)?
     private var editingColor: State?
     init(defaults: UserDefaults = .standard) {
@@ -44,18 +44,18 @@ final class Settings: NSObject {
         guard let rgba = defaults.array(forKey: "color." + state.rawValue) as? [CGFloat], rgba.count == 4 else { return nil }
         return NSColor(srgbRed: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3])
     }
-    private func defaultColor(_ state: State?) -> NSColor? {
+    static func defaultColor(_ state: State?) -> NSColor? {
         palette.first { $0.0 == state }?.1
     }
     func rowTint(for state: State) -> NSColor {
-        customColor(state) ?? defaultColor(state) ?? .secondaryLabelColor
+        customColor(state) ?? Self.defaultColor(state) ?? .secondaryLabelColor
     }
     func statusTint(for state: State?) -> NSColor? {
         let custom = state.flatMap { customColor($0) }
         let components = custom.map { ($0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent) }
         switch menuBarTint(for: state, customColor: components) {
         case .template: return nil
-        case .system: return defaultColor(state)
+        case .system: return Self.defaultColor(state)
         case .custom: return custom
         }
     }
@@ -93,7 +93,7 @@ final class Settings: NSObject {
         let times: [(String, Any)] = stride(from: 0, to: 1440, by: 30).map { (String(format: "%02d:%02d", $0 / 60, $0 % 60), $0) }
         choices(m, "Quiet hours start", "start", times); choices(m, "Quiet hours end", "end", times)
         let colors = NSMenu()
-        for (state, _) in palette {
+        for (state, _) in Self.palette {
             colors.addItem(item(state == .waiting ? "Attention…" : state.label + "…", #selector(pickColor), data: state.rawValue))
         }
         colors.addItem(item("Reset colors", #selector(resetColors)))
@@ -118,7 +118,7 @@ final class Settings: NSObject {
     }
     @objc private func pickColor(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String, let state = State(rawValue: name),
-              let color = customColor(state) ?? defaultColor(state) else { return }
+              let color = customColor(state) ?? Self.defaultColor(state) else { return }
         editingColor = state
         let panel = NSColorPanel.shared
         panel.color = color; panel.setTarget(self); panel.setAction(#selector(saveColor))
@@ -129,7 +129,7 @@ final class Settings: NSObject {
         defaults.set([c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent], forKey: "color." + state.rawValue); changed?()
     }
     @objc private func resetColors() {
-        for (state, _) in palette { defaults.removeObject(forKey: "color." + state.rawValue) }
+        for (state, _) in Self.palette { defaults.removeObject(forKey: "color." + state.rawValue) }
         changed?()
     }
     @objc private func support() { if let url = URL(string: supportURL), !supportURL.isEmpty { NSWorkspace.shared.open(url) } }
