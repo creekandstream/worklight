@@ -36,7 +36,7 @@ private struct Glyph {
     let outline = NSBezierPath()
     let dots = NSBezierPath()
 
-    init(_ agent: Agent?, markSide: CGFloat = glyphSide) {
+    init(_ agent: Agent?) {
         outline.lineWidth = 1.7
         outline.lineJoinStyle = .round
         outline.lineCapStyle = .round
@@ -66,43 +66,13 @@ private struct Glyph {
             outline.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12))
             dot(x: 9, y: 9, diameter: 4)
         case nil:
-            outline.lineWidth = 1.4
-            drawMarkOutline(showFilament: markSide >= 16)
+            outline.lineWidth = 1.5
+            outline.appendRoundedRect(NSRect(x: 4.5, y: 4.25, width: 9, height: 11), xRadius: 4.5, yRadius: 4.5)
+            line([(4.85, 7), (13.15, 7)])
+            line([(4.75, 12), (13.25, 12)])
+            dot(x: 9, y: 9.5, diameter: 2.6)
+            line([(6.5, 2.75), (11.5, 2.75)])
         }
-    }
-
-    private func drawMarkOutline(showFilament: Bool) {
-        // Use the SVG's top-down coordinates on the same 18-point canvas.
-        func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-            NSPoint(x: x, y: glyphSide - y)
-        }
-
-        // Bulb and the top band of the screw base.
-        outline.move(to: point(6.5, 12.5))
-        outline.curve(to: point(2.75, 8), controlPoint1: point(6, 10.5), controlPoint2: point(2.75, 10.5))
-        outline.curve(to: point(9, 2.75), controlPoint1: point(2.75, 4.8), controlPoint2: point(5.4, 2.75))
-        outline.curve(to: point(15.25, 8), controlPoint1: point(12.6, 2.75), controlPoint2: point(15.25, 4.8))
-        outline.curve(to: point(11.5, 12.5), controlPoint1: point(15.25, 10.5), controlPoint2: point(12, 10.5))
-        outline.close()
-
-        // Two curved cage ribs and one crossband.
-        outline.move(to: point(7, 3))
-        outline.curve(to: point(7.5, 12.5), controlPoint1: point(4.8, 5), controlPoint2: point(5, 10))
-        outline.move(to: point(11, 3))
-        outline.curve(to: point(10.5, 12.5), controlPoint1: point(13.2, 5), controlPoint2: point(13, 10))
-        outline.move(to: point(3, 9.05))
-        outline.curve(to: point(15, 9.05), controlPoint1: point(6.25, 10), controlPoint2: point(11.75, 10))
-
-        if showFilament {
-            outline.move(to: point(7.5, 6))
-            outline.line(to: point(9, 7.4))
-            outline.line(to: point(10.5, 6))
-        }
-
-        outline.move(to: point(6.9, 14.35))
-        outline.line(to: point(11.1, 14.35))
-        outline.move(to: point(7.7, 14.35))
-        outline.curve(to: point(10.3, 14.35), controlPoint1: point(8, 15.6), controlPoint2: point(10, 15.6))
     }
 
     private func line(_ points: [(CGFloat, CGFloat)]) {
@@ -138,8 +108,7 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
     let size = key.highContrast ? NSSize(width: 22, height: 16) : NSSize(width: glyphSide, height: glyphSide)
     let image = NSImage(size: size)
     image.isTemplate = !key.highContrast && key.rendering == .template
-    let glyphScale: CGFloat = key.highContrast ? 0.75 : 1
-    let glyph = provider == nil ? Glyph(key.agent, markSide: glyphSide * glyphScale) : nil
+    let glyph = provider == nil ? Glyph(key.agent) : nil
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
     let color = key.highContrast ? NSColor.black : key.rendering.color?.appKitColor ?? .black
     let ink = color.withAlphaComponent(color.alphaComponent * alpha[key.frame])
@@ -157,6 +126,7 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         cg.clear(bounds)
         cg.saveGState()
         if key.highContrast {
+            let glyphScale: CGFloat = 0.75
             cg.translateBy(x: (size.width - glyphSide * glyphScale) / 2,
                            y: (size.height - glyphSide * glyphScale) / 2)
             cg.scaleBy(x: glyphScale, y: glyphScale)
@@ -197,33 +167,6 @@ private struct GlyphSheetError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-private func markBitmap(side: Int, ink: NSColor) throws -> NSBitmapImageRep {
-    guard let bitmap = glyphBitmap(width: side, height: side),
-          let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
-        throw GlyphSheetError(message: "Could not allocate the \(side)-pixel mark")
-    }
-    NSGraphicsContext.saveGraphicsState()
-    defer { NSGraphicsContext.restoreGraphicsState() }
-    NSGraphicsContext.current = context
-    let cg = context.cgContext
-    cg.clear(CGRect(x: 0, y: 0, width: side, height: side))
-    let scale = CGFloat(side) / glyphSide
-    cg.scaleBy(x: scale, y: scale)
-    Glyph(nil, markSide: CGFloat(side)).draw(in: ink)
-    return bitmap
-}
-
-func exportMark(to directory: URL) throws {
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    for side in [18, 36, 128, 512] {
-        let bitmap = try markBitmap(side: side, ink: .black)
-        guard let png = bitmap.representation(using: .png, properties: [:]) else {
-            throw GlyphSheetError(message: "Could not encode the \(side)-pixel mark as PNG")
-        }
-        try png.write(to: directory.appendingPathComponent("worklight-mark-\(side).png"), options: .atomic)
-    }
-}
-
 private func checkGlyphs(_ agents: [Agent?]) throws {
     // Check two points of padding around the stroke and fills.
     let padded = NSRect(x: 2, y: 2, width: glyphSide - 4, height: glyphSide - 4)
@@ -252,9 +195,7 @@ func writeGlyphSheet(to url: URL) throws {
     try checkGlyphs(agents)
 
     let cell = 48
-    let largeMarkSide = 64
-    let markColumn = cell * agents.count
-    let width = markColumn + largeMarkSide + 16
+    let width = cell * agents.count
     let height = cell * 4
     guard let bitmap = glyphBitmap(width: width, height: height),
           let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
@@ -281,12 +222,6 @@ func writeGlyphSheet(to url: URL) throws {
                 cg.draw(pixels, in: CGRect(x: column * cell + offset, y: y, width: side, height: side))
             }
         }
-        let mark = try markBitmap(side: largeMarkSide, ink: dark ? .white : .black)
-        guard let pixels = mark.cgImage else {
-            throw GlyphSheetError(message: "Could not render the \(largeMarkSide)-point mark")
-        }
-        cg.draw(pixels, in: CGRect(x: markColumn + 8, y: panelBottom + (2 * cell - largeMarkSide) / 2,
-                                  width: largeMarkSide, height: largeMarkSide))
     }
     guard let png = bitmap.representation(using: .png, properties: [:]) else {
         throw GlyphSheetError(message: "Could not encode the glyph sheet as PNG")

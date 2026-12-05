@@ -78,6 +78,7 @@ hygiene() {
     if git log --all --format=%B | /usr/bin/grep -Fq "$tag"; then return 1; fi
     while IFS= read -r -d '' file; do
         case "$file" in TASK-queue-*.md) continue ;; esac  # Queue input quotes the forbidden tag.
+        [[ -e "$file" || -L "$file" ]] || continue  # Tracked files may be deleted in the working tree.
         /usr/bin/grep -Fq "$tag" "$file"
         rc=$?
         [[ $rc == 1 ]] || return 1
@@ -97,12 +98,12 @@ bundled_app_icon() {
 check 'app icon resource and bundle metadata' bundled_app_icon
 brand_assets() {
     local file
-    for file in Resources/Brand/worklight-mark.svg Resources/Brand/worklight-mark-{18,36,128,512}.png; do
+    for file in Resources/Brand/worklight-logo-{128,256,512,1024}.png; do
         [[ -s "$file" ]] || return 1
         echo "$file ($(stat -f %z "$file") bytes)"
     done
 }
-check 'brand mark SVG and four PNG sizes' brand_assets
+check 'four brand logo PNG sizes' brand_assets
 provider_checksums() (
     cd Resources/ProviderIcons && shasum -a 256 -c SHA256SUMS
 )
@@ -132,7 +133,14 @@ glyph_sheet() {
         [[ -s "$sheet" ]] || return 1
     echo "$sheet ($(stat -f %z "$sheet") bytes)"
 }
-check 'padded glyphs and 1x/2x PNG sheet with a 64 pt Worklight mark' glyph_sheet
+check 'padded glyphs and 1x/2x PNG sheet with idle and provider marks' glyph_sheet
+no_mark_export() {
+    local result
+    /usr/bin/grep -Frl -- '--export-mark' Sources/Worklight/
+    result=$?
+    [[ $result == 1 ]]
+}
+check 'removed mark export flag' no_mark_export
 check 'offline source scan' network
 no_status_button_tint() {
     local result
