@@ -2,33 +2,64 @@ import AppKit
 import UserNotifications
 import WorklightCore
 
-private func glyph(_ agent: Agent?, frame: Int = 0) -> NSImage {
-    let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-        NSColor.labelColor.withAlphaComponent([1.0, 0.8, 0.55, 0.8][frame % 4]).setStroke()
-        let p = NSBezierPath()
-        p.lineWidth = 1.8; p.lineJoinStyle = .round; p.lineCapStyle = .round
-        func line(_ xy: [(Int, Int)]) {
-            for (i, pt) in xy.enumerated() {
-                let point = NSPoint(x: pt.0, y: pt.1)
-                if i == 0 { p.move(to: point) } else { p.line(to: point) }
-            }
+private func glyphPath(_ agent: Agent?) -> NSBezierPath {
+    let p = NSBezierPath()
+    p.lineWidth = 1.8
+    p.lineJoinStyle = .round
+    p.lineCapStyle = .round
+    func line(_ xy: [(Int, Int)]) {
+        for (i, pt) in xy.enumerated() {
+            let point = NSPoint(x: pt.0, y: pt.1)
+            if i == 0 { p.move(to: point) } else { p.line(to: point) }
         }
-        switch agent {
-        case .codex: line([(3,4),(3,14),(12,14)]); line([(7,4),(15,4),(15,10)])
-        case .claude: line([(2,5),(6,13),(10,5),(14,13)])
-        case .grok: line([(3,4),(3,8),(8,8),(8,13),(15,13)])
-        case .bot: p.appendRoundedRect(NSRect(x: 3, y: 5, width: 12, height: 8), xRadius: 2, yRadius: 2); line([(6,9),(10,9)])
-        case .desktop: line([(3,6),(3,13),(15,13),(15,6),(3,6)]); line([(7,3),(11,3)])
-        case .dot: p.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12)); p.appendOval(in: NSRect(x: 8, y: 8, width: 2, height: 2))
-        case nil:
-            p.appendOval(in: NSRect(x: 2, y: 3, width: 14, height: 14))
-            line([(9, 1), (9, 3)])
-        }
-        p.stroke()
-        return true
     }
-    img.isTemplate = true
-    return img
+    switch agent {
+    case .codex: line([(3,4),(3,14),(12,14)]); line([(7,4),(15,4),(15,10)])
+    case .claude: line([(2,5),(6,13),(10,5),(14,13)])
+    case .grok: line([(3,4),(3,8),(8,8),(8,13),(15,13)])
+    case .bot: p.appendRoundedRect(NSRect(x: 3, y: 5, width: 12, height: 8), xRadius: 2, yRadius: 2); line([(6,9),(10,9)])
+    case .desktop: line([(3,6),(3,13),(15,13),(15,6),(3,6)]); line([(7,3),(11,3)])
+    case .dot: p.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12)); p.appendOval(in: NSRect(x: 8, y: 8, width: 2, height: 2))
+    case nil:
+        p.appendOval(in: NSRect(x: 2, y: 3, width: 14, height: 14))
+        line([(9, 1), (9, 3)])
+    }
+    return p
+}
+
+private func renderGlyph(_ key: GlyphKey) -> NSImage {
+    let size = key.highContrast ? NSSize(width: 22, height: 16) : NSSize(width: 18, height: 18)
+    let image = NSImage(size: size)
+    image.isTemplate = !key.highContrast
+    let path = glyphPath(key.agent)
+    let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
+    for scale in [1, 2] {
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { continue }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let cg = context.cgContext
+        cg.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        let bounds = NSRect(origin: .zero, size: size)
+        cg.clear(bounds)
+        if key.highContrast {
+            NSColor.white.setFill()
+            NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
+            let glyphScale: CGFloat = 0.75
+            cg.translateBy(x: (size.width - 18 * glyphScale) / 2, y: (size.height - 18 * glyphScale) / 2)
+            cg.scaleBy(x: glyphScale, y: glyphScale)
+        }
+        NSColor.black.withAlphaComponent(alpha[key.frame]).setStroke()
+        path.stroke()
+        NSGraphicsContext.restoreGraphicsState()
+        bitmap.size = size
+        image.addRepresentation(bitmap)
+    }
+    return image
 }
 
 final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
@@ -37,6 +68,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let monitor: Monitor
     private var model = Model(), usage: Usage?, animation: Timer?, frame = 0
     private var center: UNUserNotificationCenter?
+    private var glyphs: [GlyphKey: NSImage] = [:]
+    private var appliedStatus: StatusButtonValues<NSColor>?
+    private let debugStatus = ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1"
     let demo: Bool
     init(demo: Bool) {
         self.demo = demo
@@ -73,6 +107,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     @objc private func woke() {
         model.expire(at: Date().timeIntervalSince1970); refresh(); monitor.wake()
     }
+    private func glyph(for key: GlyphKey) -> NSImage {
+        if let image = glyphs[key] { return image }
+        let image = renderGlyph(key)
+        glyphs[key] = image
+        return image
+    }
+
+    private func logStatus(_ change: @autoclosure () -> String) {
+        guard debugStatus else { return }
+        FileHandle.standardError.write(Data("Worklight status: \(change())\n".utf8))
+    }
+
     private func refresh() {
         model.options = settings.model
         let display = model.display(at: Date().timeIntervalSince1970)
@@ -84,13 +130,33 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             }
             t.tolerance = 0.04; RunLoop.main.add(t, forMode: .common); animation = t
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
-        let button = status.button
-        let agent = display.rows.first?.agent
-        button?.image = glyph(agent, frame: frame)
-        button?.imagePosition = display.title.isEmpty ? .imageOnly : .imageLeading
-        button?.title = display.title
-        button?.contentTintColor = settings.statusTint(for: display.state)
-        button?.setAccessibilityLabel(display.title.isEmpty ? "Worklight" : display.title)
+        guard let button = status.button else { return }
+        let highContrast = settings.defaults.bool(forKey: "highContrast")
+        let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast)
+        let values = StatusButtonValues(image: key, title: display.title,
+                                        tint: highContrast ? nil : settings.statusTint(for: display.state))
+        let changes = values.changes(from: appliedStatus)
+        if changes.contains(.image) {
+            button.image = glyph(for: key)
+            logStatus("image key=(agent: \(key.agent?.rawValue ?? "idle"), frame: \(key.frame)), highContrast=\(key.highContrast)")
+        }
+        if changes.contains(.title) {
+            button.title = values.title
+            logStatus("title=\(String(reflecting: values.title))")
+        }
+        if changes.contains(.imagePosition) {
+            button.imagePosition = values.showsTitle ? .imageLeading : .imageOnly
+            logStatus("imagePosition=\(values.showsTitle ? "imageLeading" : "imageOnly")")
+        }
+        if changes.contains(.tint) {
+            button.contentTintColor = values.tint
+            logStatus("tint=\(values.tint?.description ?? "nil")")
+        }
+        if changes.contains(.accessibilityLabel) {
+            button.setAccessibilityLabel(values.accessibilityLabel)
+            logStatus("accessibilityLabel=\(String(reflecting: values.accessibilityLabel))")
+        }
+        appliedStatus = values
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -101,7 +167,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             let r = RenderedRow(row, now: now)
             let title = menuRowTitle(r, showTimer: settings.defaults.bool(forKey: "timer"))
             let i = NSMenuItem(title: title, action: #selector(openRow), keyEquivalent: "")
-            i.image = glyph(row.agent); i.target = self; i.representedObject = row
+            i.image = glyph(for: GlyphKey(agent: row.agent)); i.target = self; i.representedObject = row
             i.toolTip = r.target
             menu.addItem(i)
         }

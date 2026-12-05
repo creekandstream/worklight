@@ -9,6 +9,7 @@ private func record(_ json: String) throws -> Record { try JSONDecoder().decode(
 
 struct Checks {
     static func model() throws {
+        try statusPresentation()
         var m = Model()
         func apply(_ e: Evidence, _ t: Double, id: String = "one") -> Alert? {
             m.apply(Signal(.codex, id, "orchard", e, t), now: t)
@@ -83,6 +84,31 @@ struct Checks {
         _ = apply(.cancelled, 1005)
         _ = m.apply(Signal(.codex,"one","orchard",.start,1002), now: 1006)
         try check(m.display(at: 1006).rows.isEmpty, "late start after cancellation")
+    }
+
+    private static func statusPresentation() throws {
+        let first = GlyphKey(agent: .codex, frame: 0)
+        let next = GlyphKey(agent: .codex, frame: 1)
+        let fallback = GlyphKey(agent: .codex, frame: 1, highContrast: true)
+        let cache = [first: "first", next: "next", fallback: "fallback", GlyphKey(agent: .grok): "Grok"]
+        try check(cache[GlyphKey(agent: .codex, frame: 0)] == "first", "equal agent and frame reuse the cache key")
+        try check(cache.count == 4, "each frame, appearance and agent has its own cache key")
+
+        let idle = StatusButtonValues<String>(image: GlyphKey(agent: nil), title: "", tint: nil)
+        let running = StatusButtonValues(image: first, title: "1 running", tint: "blue")
+        let animated = StatusButtonValues(image: next, title: "1 running", tint: "blue")
+        let highContrast = StatusButtonValues<String>(image: fallback, title: "1 running", tint: nil)
+        let twoRunning = StatusButtonValues(image: next, title: "2 running", tint: "blue")
+        try check(idle.changes(from: nil) == [.image, .title, .imagePosition, .tint, .accessibilityLabel],
+                  "first application initializes all fields")
+        try check(running.changes(from: running).isEmpty && idle.changes(from: idle).isEmpty,
+                  "unchanged status needs no assignments")
+        try check(running.changes(from: idle) == [.image, .title, .imagePosition, .tint, .accessibilityLabel],
+                  "an idle-to-running change updates each affected field")
+        try check(animated.changes(from: running) == [.image], "an animation frame updates only the image")
+        try check(highContrast.changes(from: animated) == [.image, .tint], "high contrast switches the image and clears the tint")
+        try check(twoRunning.changes(from: animated) == [.title, .accessibilityLabel],
+                  "a title change preserves the position when the title stays visible")
     }
 
     static func adapters() throws {

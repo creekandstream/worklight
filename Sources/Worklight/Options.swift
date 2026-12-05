@@ -10,7 +10,7 @@ final class Settings: NSObject {
     private var editingColor: State?
     override init() {
         super.init()
-        defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "needsSound": "Glass",
+        defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "None", "recent": 10, "start": 1320, "end": 420])
     }
     var model: Options {
@@ -58,6 +58,7 @@ final class Settings: NSObject {
         let m = NSMenu()
         toggle(m, "Show state timers", "timer"); toggle(m, "Show Codex usage", "usage")
         toggle(m, "Animate working agents", "animation")
+        toggle(m, "High-contrast icon", "highContrast")
         choices(m, "Recently done", "recent", [5, 10, 15, 30, 60].map { ("\($0) minutes", $0) })
         m.addItem(.separator())
         let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
