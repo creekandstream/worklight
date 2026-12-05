@@ -95,6 +95,14 @@ bundled_app_icon() {
     echo 'Bundled Contents/Resources/AppIcon.icns with CFBundleIconFile=AppIcon'
 }
 check 'app icon resource and bundle metadata' bundled_app_icon
+brand_assets() {
+    local file
+    for file in Resources/Brand/worklight-mark.svg Resources/Brand/worklight-mark-{18,36,128,512}.png; do
+        [[ -s "$file" ]] || return 1
+        echo "$file ($(stat -f %z "$file") bytes)"
+    done
+}
+check 'brand mark SVG and four PNG sizes' brand_assets
 provider_checksums() (
     cd Resources/ProviderIcons && shasum -a 256 -c SHA256SUMS
 )
@@ -124,7 +132,7 @@ glyph_sheet() {
         [[ -s "$sheet" ]] || return 1
     echo "$sheet ($(stat -f %z "$sheet") bytes)"
 }
-check 'padded drawn glyphs and 1x/2x PNG sheet with provider marks' glyph_sheet
+check 'padded glyphs and 1x/2x PNG sheet with a 64 pt Worklight mark' glyph_sheet
 check 'offline source scan' network
 no_status_button_tint() {
     local result

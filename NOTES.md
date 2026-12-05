@@ -137,3 +137,5 @@ The Codex, Claude, and Grok Build glyphs use monochrome marks from LobeHub’s M
 “Worklight” needs a trademark search before public release. IBM used the name for a mobile platform it renamed in 2014.
 
 The Worklight app icon uses a cage lamp image generated with Grok and owned by Matthew.
+
+The Worklight brand mark is a caged bulb drawn with an even, rounded stroke and no fill.
