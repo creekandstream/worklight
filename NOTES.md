@@ -112,3 +112,24 @@ Run only in disposable sessions in a scratch folder with no credentials or exter
 - Does Grok Build's registry prune on exit, on reader access, on next launch, or after an actual lease timeout? Does `events.jsonl` reliably distinguish visible approvals from delayed automatic decisions across versions?
 - How long can a file-only running or pending state be quiet during genuine work? Choose a short owner-loss grace period and calibrate the fallback freshness timeout using the disposable tests.
 - Which terminal and desktop clients can raise the exact live approval UI without creating another session? Does Grok Bot have a local per-conversation signal beyond app presence?
+
+## Worklight v1 adapter coverage
+
+The adapters below use the Job 1 sources above. The simulation and disk fixtures exercise the same adapters and reducer as the menu bar app. Installation status refers to the Job 1 inspection.
+
+| Surface | Shipped state evidence | Click target and live status |
+| --- | --- | --- |
+| Codex CLI and desktop | Rollout metadata supplies the thread ID and cwd. A matching task start enters Working, a PermissionRequest receipt enters Needs you, and PostToolUse clears the wait. Token-count activity refreshes an existing working turn. An error-free task_complete confirms Done. Interrupt, turn_aborted, errors and session closure clear silently. Presence alone gives app open. | CLI resumes saved history by ID. An identified desktop thread uses the thread deep link. Existing CLI-window focus is unverified. Desktop is **unverified live**. |
+| Claude Code | UserPromptSubmit begins Working. The matched permission_prompt notification enters Needs you. A tool result or permission denial clears the wait. Stop is a continuation gate. Done requires Stop with explicit empty background tasks followed by idle_prompt without intervening hook activity. Missing background information leaves completion unconfirmed. StopFailure and SessionEnd clear silently. | Resume the saved session ID. **Unverified live**. |
+| Grok Build | Read summary.info for identity and events.jsonl for ordered turns. turn_started begins Working. A permission phase paired with one outstanding named request shows Needs you. The matched permission_prompt hook confirms a visible prompt for alerting. A matching permission_resolved clears waiting. Ambiguous pairings clear the indication. A permission phase alone can occur during automatic evaluation. Only completed turn_ended shows Done. Other terminal outcomes clear silently. | Resume saved history by ID. Installed. Hook timing against a visible prompt awaits Matthew’s check. |
+| Grok Bot | Verified main executable presence gives app open. | Open Grok Bot. Installed. |
+| Claude Mac app | Verified Claude.app ancestry attributes embedded local Code hook receipts to Desktop. That adapter uses the Claude Code transitions above. Ordinary chat, cloud activity and process-only observations give app open. | Open Claude. Exact pending desktop-session focus lacks evidence. **Unverified live**. |
+| ChatGPT Mac app (dot) | Main ChatGPT or ChatGPT Classic process presence gives app open. | Open the running ChatGPT app. **Unverified live**. |
+
+The live reader follows complete JSONL records by file identity and offset. It reopens truncated or replaced logs, ignores oversized lines and keeps the latest usable default Codex rate-limit reading. Each window becomes unknown at reset. Session IDs are scoped by agent. The two CLI sessions in the acceptance fixture share a project basename.
+
+The fallback freshness limits are engineering defaults pending calibration. Working and Needs you last five minutes from the latest matching evidence. App presence lasts fifteen seconds and refreshes every seven seconds. Done defaults to ten minutes, configurable in Options. A hook can identify a CLI ancestor by executable, PID and process start time. Verified exit or PID reuse clears an active row on the next check. Where no owner is attributable, TTL bounds silent clearing after a crash. A real, long-running quiet command or outstanding approval can therefore disappear before it ends. File mtime or a running agent process never extends the life of a task indication. Wake triggers expiry and a silent rescan. Historical replay at launch is silent.
+
+The app uses local files and passive hooks. It does not start app-server, query accounts or install a status-line command. The Grok adapter relies on the matched hook to raise an alert since Job 1 did not establish onscreen timing from the event file alone. Claude Stop confirmation and desktop attribution need the version-specific checks in LIVE-CHECKLIST.md.
+
+“Worklight” needs a trademark search before public release. IBM used the name for a mobile platform it renamed in 2014.

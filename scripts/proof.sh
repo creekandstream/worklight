@@ -1,0 +1,85 @@
+#!/bin/bash
+set -u
+cd "$(dirname "$0")/.." || exit 1
+mkdir -p .build
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/clang-cache"
+app="$PWD/out/Worklight.app"
+bin="$app/Contents/MacOS/Worklight"
+failed=0
+check() {
+    local title=$1
+    shift
+    if "$@"; then echo "PASS $title"; else echo "FAIL $title"; failed=1; fi
+}
+bundle() {
+    local begin=$SECONDS
+    scripts/build-app.sh && codesign --verify --strict "$app" &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist") == true ]] &&
+        lipo "$bin" -verify_arch x86_64 && [[ $((SECONDS - begin)) -lt 600 ]] || return 1
+    echo "Intel bundle built in $((SECONDS - begin)) seconds; $(stat -f %z "$bin") byte executable"
+}
+clt_tests() {
+    local dir=.build/clt
+    cat > "$dir/main.swift" <<'SWIFT'
+import Foundation
+do {
+    try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
+    try Checks.adapters(); print("PASS evidence and fallback for six adapters")
+    try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
+} catch { print("FAIL unit checks: \(error)"); exit(1) }
+SWIFT
+    swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 2 -I "$dir" -L "$dir" -lWorklightCore \
+        Tests/WorklightCoreTests/Checks.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
+}
+simulate() {
+    "$bin" --simulate Fixtures/approval.json >.build/approval-result.json || return 1
+    /usr/bin/python3 -IB - <<'PY'
+import json
+from pathlib import Path
+result = json.loads(Path(".build/approval-result.json").read_bytes())
+rows = result["rows"]
+assert result["title"] == "1 needs you"
+assert len(result["alerts"]) == 1 and result["alerts"][0]["id"] == "first"
+assert rows[0]["id"] == "first" and rows[0]["target"] == "codex resume first"
+assert [(r["id"], r["state"], r["project"]) for r in rows if r["agent"] == "Codex"] == [
+    ("first", "needs-you", "orchard"), ("second", "working", "orchard")]
+assert len({r["agent"] for r in rows}) == 6
+assert all(r["action"] == "app open" for r in rows if r["state"] == "app-open")
+print('1 needs you | first: codex resume first | second: working | 1 alert | 6 agents')
+PY
+}
+network() {
+    # Scan product and helper code, including this checklist. Keep literals split here.
+    local pattern='URLSes''sion|NWCon''nection|CFNet''work|\bcu''rl\b|\bwg''et\b|https?''://'
+    local result
+    /usr/bin/grep -ERl "$pattern" Sources scripts tools Package.swift
+    result=$?
+    [[ $result == 1 ]]
+}
+hygiene() {
+    local tag='(Co''dex)' file rc
+    [[ -z $(git remote) ]] || return 1
+    if git log --all --format=%B | /usr/bin/grep -Fq "$tag"; then return 1; fi
+    while IFS= read -r -d '' file; do
+        case "$file" in TASK-queue-*.md) continue ;; esac  # Queue input quotes the forbidden tag.
+        /usr/bin/grep -Fq "$tag" "$file"
+        rc=$?
+        [[ $rc == 1 ]] || return 1
+    done < <(git ls-files --cached --others --exclude-standard -z -- . ':!.env' ':!**/.env' ':!*.pem' ':!*.key' ':!token.json' ':!tokens.json' ':!**/token.json' ':!**/tokens.json')
+}
+check 'swift build -c release' swift build -c release -j 2 --disable-sandbox --manifest-cache local
+check 'ad-hoc bundle, LSUIElement, x86_64 and build time' bundle
+check 'swift test' swift test -j 2 --disable-sandbox --manifest-cache local
+if ! xcrun --sdk macosx --show-sdk-platform-path >/dev/null 2>&1; then
+    check 'same unit checks via Command Line Tools' clt_tests
+fi
+check 'six-agent simulation and two-session acceptance' simulate
+check 'offline source scan' network
+check 'temporary HOME hook lifecycle' /usr/bin/python3 -IB scripts/test-hooks.py
+check '60-second idle CPU below 2%' /usr/bin/python3 -IB scripts/idle.py "$bin"
+check 'product files, commit messages and empty git remote' hygiene
+echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot). Grok Build approval timing awaits the live checklist."
+echo "App: $app"
+echo "open \"$app\""
+echo "Manual hook installation: \"$PWD/scripts/hooks.sh\" install"
+exit "$failed"

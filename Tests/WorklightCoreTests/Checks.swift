@@ -1,0 +1,142 @@
+import Foundation
+import WorklightCore
+
+enum CheckError: Error { case failed(String, UInt) }
+private func check(_ condition: @autoclosure () throws -> Bool, _ message: String, line: UInt = #line) throws {
+    guard try condition() else { throw CheckError.failed(message, line) }
+}
+private func record(_ json: String) throws -> Record { try JSONDecoder().decode(Record.self, from: Data(json.utf8)) }
+
+struct Checks {
+    static func model() throws {
+        var m = Model()
+        func apply(_ e: Evidence, _ t: Double, id: String = "one") -> Alert? {
+            m.apply(Signal(.codex, id, "orchard", e, t), now: t)
+        }
+        try check(m.display(at: 0).title.isEmpty, "quiet idle")
+        for id in ["one", "two", "three"] { _ = apply(.start, 10, id: id) }
+        try check(m.display(at: 15).title == "3 running", "running count")
+        try check(apply(.pendingApproval, 16) == nil, "unvalidated file prompt stays silent")
+        try check(apply(.approval, 16) != nil && apply(.approval, 17) == nil, "one alert per wait")
+        let display = m.display(at: 18)
+        try check(display.title == "1 needs you" && display.rows.first?.id == "one", "approval first")
+        try check(RenderedRow(display.rows[0], now: 496).timer == "Waiting 8m", "state timer")
+        _ = apply(.resolved, 20)
+        try check(apply(.approval, 21) != nil, "new wait alerts again")
+        _ = apply(.completed, 22, id: "two")
+        try check(m.display(at: 23).rows.map(\.state) == [.waiting,.working,.done], "sort")
+        m.options.mute = true
+        try check(apply(.completed, 24) == nil && apply(.approval, 25, id: "three") == nil, "mute")
+        m.expire(at: 326)
+        try check(m.display(at: 326).rows.allSatisfy { $0.state == .done }, "expired wait clears silently")
+        m.options.recent = 60
+        try check(m.display(at: 326).rows.isEmpty, "configurable recent")
+        var replay = Model()
+        _ = replay.apply(Signal(.codex, "s", "repo", .start, 100), now: 510)
+        _ = replay.apply(Signal(.codex, "s", "repo", .heartbeat, 350), now: 510)
+        try check(replay.display(at: 510).rows.first?.enteredAt == 100, "replay preserves state age across fresh evidence")
+        try check(replay.apply(Signal(.codex, "s", "repo", .ownerLost, 510), now: 510) == nil &&
+                  replay.display(at: 510).rows.isEmpty, "verified owner loss clears silently")
+        var o = Options()
+        o.quiet = true
+        let utc = Calendar(identifier: .iso8601)
+        var calendar = utc; calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        for (minute, silent) in [(1319,false),(1320,true),(0,true),(419,true),(420,false)] {
+            try check(o.silent(at: Double(minute * 60), calendar: calendar) == silent, "overnight quiet hours")
+        }
+        o.startMinute = 600; o.endMinute = 720
+        try check(o.silent(at: 39600, calendar: calendar) && !o.silent(at: 43200, calendar: calendar), "daytime quiet hours")
+        m.options = o; m.options.startMinute = 0; m.options.endMinute = 0
+        try check(apply(.approval, 1000) == nil, "quiet wait")
+        _ = apply(.cancelled, 1005)
+        _ = m.apply(Signal(.codex,"one","orchard",.start,1002), now: 1006)
+        try check(m.display(at: 1006).rows.isEmpty, "late start after cancellation")
+    }
+
+    static func adapters() throws {
+        for agent in Agent.allCases {
+            let a = adapter(agent)
+            var c = Context(); c.id = "fixture"; c.project = "orchard"
+            func hook(_ event: String, empty: Bool = false) throws -> Evidence? {
+                let envelope: [String: Any] = ["agent": agent.rawValue, "id": c.id, "project": c.project,
+                                               "event": event, "at": 10, "noBackground": empty]
+                let data = try JSONSerialization.data(withJSONObject: envelope)
+                let h = try JSONDecoder().decode(Hook.self, from: data)
+                return a.read(.hook(h), context: &c, at: 10)?.event
+            }
+            func read(_ json: String) throws -> Evidence? {
+                a.read(.record(try record(json)), context: &c, at: 10)?.event
+            }
+            try check(a.read(.presence, context: &c, at: 10)?.event == .presence, "presence")
+            switch agent {
+            case .bot, .dot:
+                for e in ["UserPromptSubmit","permission_prompt","Stop","SessionEnd"] {
+                    try check(try hook(e) == nil, "presence-only hook")
+                }
+                for e in ["turn_started","permission_requested","turn_ended","turn_aborted"] {
+                    try check(try read("{\"type\":\"\(e)\"}") == nil, "presence-only record")
+                }
+            case .codex:
+                try check(try read(#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"a"}}"#) == .start, "start")
+                try check(try hook("PermissionRequest") == .approval && hook("PostToolUse") == .resolved, "approval lifecycle")
+                try check(try read(#"{"type":"event_msg","payload":{"type":"task_complete","turn_id":"b"}}"#) == nil, "old turn")
+                try check(try read(#"{"type":"event_msg","payload":{"type":"task_complete","error":{"message":"fixture"}}}"#) == .cancelled, "failed completion")
+                try check(try read(#"{"type":"event_msg","payload":{"type":"turn_aborted"}}"#) == .cancelled, "abort")
+                try check(try read(#"{"type":"event_msg","payload":{"type":"task_complete"}}"#) == .completed, "confirmed completion")
+            case .claude, .desktop:
+                try check(try hook("UserPromptSubmit") == .start && hook("permission_prompt") == .approval, "Claude wait")
+                try check(try hook("PermissionDenied") == .progress, "clear prompt")
+                try check(try hook("Stop") == nil && hook("idle_prompt") == nil, "ambiguous gate")
+                try check(try hook("Stop", empty: true) == nil && hook("PostToolUse") == .progress && hook("idle_prompt") == nil, "continuation")
+                try check(try hook("Stop", empty: true) == nil && hook("idle_prompt") == .completed, "settled stop")
+                try check(try hook("StopFailure") == .cancelled && hook("SessionEnd") == .cancelled, "Claude failure and exit")
+            case .grok:
+                try check(try read(#"{"type":"turn_started","turn_number":1}"#) == .start, "Grok start")
+                try check(try read(#"{"type":"phase_changed","phase":"permission_prompt"}"#) == nil, "policy phase alone")
+                try check(try read(#"{"type":"permission_requested","tool_name":"fixture"}"#) == .pendingApproval, "paired phase and request")
+                try check(try hook("permission_prompt") == .approval, "visible approval")
+                try check(try read(#"{"type":"permission_resolved","tool_name":"fixture"}"#) == .resolved, "Grok resolution")
+                try check(try read(#"{"type":"turn_ended","outcome":"completed"}"#) == .completed, "Grok done")
+                try check(try read(#"{"type":"turn_ended","outcome":"cancelled"}"#) == .cancelled, "Grok cancellation")
+            }
+        }
+    }
+
+    static func disk() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let reader = Reader(home: home)
+        for root in reader.roots { try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
+        let url = reader.roots[0].appendingPathComponent("rollout-fixture.jsonl")
+        let now = Date().timeIntervalSince1970
+        let stamp = ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: now))
+        func line(_ type: String, _ payload: String) -> String {
+            "{\"timestamp\":\"\(stamp)\",\"type\":\"\(type)\",\"payload\":\(payload)}"
+        }
+        let meta = line("session_meta", #"{"id":"alpha","cwd":"/scratch/orchard"}"#)
+        let start = line("event_msg", #"{"type":"task_started","turn_id":"a"}"#)
+        let limits = line("event_msg", """
+        {"type":"token_count","rate_limits":{"secondary":{"window_minutes":300,"used_percent":15,"resets_at":\(Int(now)+10)},"primary":{"window_minutes":10080,"used_percent":81,"resets_at":\(Int(now)+100)}}}
+        """)
+        try Data((meta + "\n" + start).utf8).write(to: url)
+        try check(reader.scan(now: now).isEmpty, "partial JSONL")
+        let f = try FileHandle(forWritingTo: url)
+        try f.seekToEnd(); try f.write(contentsOf: Data(("\n" + limits + "\n").utf8)); try f.close()
+        let signals = reader.scan(now: now)
+        try check(signals.first?.id == "alpha" && signals.first?.project == "orchard", "rollout identity")
+        try check(reader.scan(now: now).isEmpty, "append cursor deduplication")
+        try check(reader.usage?.window(300, now: now)?.remaining == 85 && reader.usage?.window(10080, now: now)?.remaining == 19, "remaining windows")
+        try check(reader.usage?.window(300, now: now+10) == nil, "expired usage")
+        try Data((meta + "\n" + start + "\n").utf8).write(to: url, options: .atomic)
+        try check(reader.scan(now: now).first?.event == .start, "rotation")
+        let dir = reader.roots[1].appendingPathComponent("repo/session")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{"info":{"id":"groksession","cwd":"/scratch/garden"}}"#.utf8).write(to: dir.appendingPathComponent("summary.json"))
+        try Data("{\"ts\":\"\(stamp)\",\"type\":\"turn_started\",\"turn_number\":1}\n".utf8).write(to: dir.appendingPathComponent("events.jsonl"))
+        try check(reader.scan(now: now).first?.project == "garden", "Grok summary plus events")
+        let path = reader.roots[2].appendingPathComponent(String(repeating: "a", count: 64) + ".json")
+        let h = "[{\"agent\":\"Codex\",\"id\":\"alpha\",\"project\":\"orchard\",\"event\":\"PermissionRequest\",\"at\":\(now)}]"
+        try Data(h.utf8).write(to: path)
+        try check(reader.scan(now: now).first?.event == .approval && reader.scan(now: now).isEmpty, "hook ingestion")
+    }
+}

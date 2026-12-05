@@ -1,3 +1,9 @@
 .DS_Store
 .build/
 out/
+.env
+*.pem
+*.key
+token.json
+tokens.json
+.swiftpm/

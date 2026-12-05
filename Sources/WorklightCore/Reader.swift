@@ -1,0 +1,149 @@
+import Foundation
+
+private final class Cursor {
+    var offset: UInt64 = 0, tail = Data(), skipping = false, context = Context()
+    let inode: UInt64
+    init(_ inode: UInt64) { self.inode = inode }
+
+    func consume(_ data: Data, line: (Data) -> Void) {
+        var start = data.startIndex
+        while start != data.endIndex {
+            let end = data[start...].firstIndex(of: 10) ?? data.endIndex
+            // A tool result can occupy megabytes. Discard an oversized line as a unit.
+            if tail.count + end - start > 2_097_152 { skipping = true; tail.removeAll() }
+            if !skipping { tail.append(data[start..<end]) }
+            if end == data.endIndex { break }
+            if !skipping { line(tail) }
+            tail.removeAll(keepingCapacity: false)
+            skipping = false
+            start = end + 1
+        }
+    }
+}
+
+private struct Summary: Decodable {
+    struct Info: Decodable { let id: String, cwd: String }
+    let info: Info
+}
+
+public final class Reader {
+    public let roots: [URL]
+    public private(set) var usage: Usage?
+    private let fm = FileManager.default, decoder = JSONDecoder()
+    private var cursors = [URL: Cursor]()
+    private var hookVersions = [URL: Date]()
+    private var owners = [URL: Hook]()
+    private var hookTimes = [URL: Double]()
+    private let iso = ISO8601DateFormatter(), fractional = ISO8601DateFormatter()
+    public init(home: URL) {
+        roots = [".codex/sessions", ".grok/sessions", "Library/Caches/Worklight/hooks"].map { home.appendingPathComponent($0) }
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    }
+
+    // Called on one background queue. Files are append-only except the atomic hook snapshots.
+    public func scan(now: Double) -> [Signal] {
+        var signals = [Signal]()
+        var discovered = Set<URL>()
+        for (index, root) in roots.enumerated() {
+            guard let entries = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey],
+                                              options: [.skipsHiddenFiles]) else { continue }
+            var files = [(URL, Date)]()
+            for case let url as URL in entries {
+                let name = url.lastPathComponent
+                guard let keys = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
+                      keys.isSymbolicLink != true else { entries.skipDescendants(); continue }
+                guard keys.isRegularFile == true,
+                      (index == 0 && name.hasPrefix("rollout-") && name.hasSuffix(".jsonl")) ||
+                      (index == 1 && name == "events.jsonl") || (index == 2 && name.hasSuffix(".json") && name.count == 69 && name.dropLast(5).allSatisfy(\.isHexDigit)),
+                      let date = keys.contentModificationDate, now - date.timeIntervalSince1970 < (index == 0 ? 8 * 86400 : 86400) else { continue }
+                files.append((url, date))
+                discovered.insert(url)
+            }
+            for (url, date) in files.sorted(by: { $0.1 > $1.1 }) {
+                if index == 2 {
+                    if hookVersions[url] != date {
+                        readHooks(url, into: &signals)
+                        hookVersions[url] = date
+                    }
+                } else {
+                    if now - date.timeIntervalSince1970 > 3600 && (index == 1 || date.timeIntervalSince1970 < usage?.at ?? 0) { continue }
+                    readLog(url, agent: index == 0 ? .codex : .grok, now: now, into: &signals)
+                }
+            }
+        }
+        cursors = cursors.filter { discovered.contains($0.key) }
+        hookVersions = hookVersions.filter { discovered.contains($0.key) }
+        hookTimes = hookTimes.filter { discovered.contains($0.key) }
+        // Stable source order for records sharing a timestamp.
+        return signals.enumerated().sorted {
+            ($0.element.at, $0.offset) < ($1.element.at, $1.offset)
+        }.map(\.element)
+    }
+
+    public func checkOwners(now: Double, lost: (Owner) -> Bool) -> [Signal] {
+        var events = [Signal]()
+        for (url, h) in owners {
+            guard now - h.at < 86400, let owner = h.owner else { owners[url] = nil; continue }
+            if lost(owner) {
+                events.append(Signal(h.agent, h.id, h.project, .ownerLost, now))
+                owners[url] = nil
+            }
+        }
+        return events
+    }
+
+    private func readHooks(_ url: URL, into signals: inout [Signal]) {
+        guard let data = try? Data(contentsOf: url), data.count <= 262144,
+              let hooks = try? decoder.decode([Hook].self, from: data) else { return }
+        var context = Context()
+        for h in hooks where validID(h.id) {
+            context.id = h.id; context.project = h.project; context.desktop = h.desktop == true
+            // Replay the bounded prefix to reconstruct a pending Stop without alerting twice.
+            let signal = adapter(h.agent).read(.hook(h), context: &context, at: h.at)
+            if h.at > hookTimes[url, default: -.infinity] {
+                if let signal = signal { signals.append(signal) }
+                owners[url] = h.owner == nil ? nil : h
+                hookTimes[url] = h.at
+            }
+        }
+    }
+
+    private func readLog(_ url: URL, agent: Agent, now: Double, into signals: inout [Signal]) {
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+              let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value,
+              let size = (attrs[.size] as? NSNumber)?.uint64Value else { return }
+        let cursor: Cursor
+        if let old = cursors[url], old.inode == inode && size >= old.offset { cursor = old }
+        else {
+            cursor = Cursor(inode)
+            if agent == .grok {
+                let summaryURL = url.deletingLastPathComponent().appendingPathComponent("summary.json")
+                guard let properties = try? summaryURL.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                      properties.isRegularFile == true, properties.isSymbolicLink != true,
+                      let bytes = try? Data(contentsOf: summaryURL),
+                      let info = try? decoder.decode(Summary.self, from: bytes).info else { return }
+                cursor.context.id = info.id; cursor.context.project = basename(info.cwd)
+            }
+            cursors[url] = cursor
+        }
+        guard size > cursor.offset, let handle = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? handle.close() }
+        do {
+            try handle.seek(toOffset: cursor.offset)
+            while cursor.offset < size {
+                guard let chunk = try handle.read(upToCount: Int(min(size - cursor.offset, 65536))), !chunk.isEmpty else { break }
+                cursor.offset += UInt64(chunk.count)
+                autoreleasepool { cursor.consume(chunk) { line in
+                    guard let r = try? decoder.decode(Record.self, from: line), let stamp = r.timestamp ?? r.ts,
+                          (agent == .codex ? r.type == "session_meta" || r.type == "event_msg" : true),
+                          let date = fractional.date(from: stamp) ?? iso.date(from: stamp) else { return }
+                    let at = date.timeIntervalSince1970
+                    guard at <= now + 1 else { return }
+                    if agent == .codex, at >= usage?.at ?? 0, let reading = Usage(r, at: at) { usage = reading }
+                    let signal = adapter(agent).read(.record(r), context: &cursor.context, at: at)
+                    if let signal = signal, now - at < 3600 { signals.append(signal) }
+                } }
+            }
+        } catch { return }
+    }
+}

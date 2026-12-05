@@ -1,0 +1,109 @@
+import AppKit
+import ServiceManagement
+import WorklightCore
+
+final class Settings: NSObject {
+    let defaults = UserDefaults.standard
+    let supportURL = ""
+    let palette: [(State, NSColor)] = [(.working, .systemBlue), (.waiting, .systemOrange), (.done, .systemGreen), (.open, .secondaryLabelColor)]
+    var changed: (() -> Void)?
+    private var editingColor: State?
+    override init() {
+        super.init()
+        defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "needsSound": "Glass",
+                                     "doneSound": "None", "recent": 10, "start": 1320, "end": 420])
+    }
+    var model: Options {
+        var o = Options()
+        o.mute = defaults.bool(forKey: "mute"); o.quiet = defaults.bool(forKey: "quiet")
+        o.startMinute = defaults.integer(forKey: "start"); o.endMinute = defaults.integer(forKey: "end")
+        o.recent = Double(defaults.integer(forKey: "recent") * 60)
+        return o
+    }
+    func color(_ state: State) -> NSColor {
+        let rgba = defaults.array(forKey: "color." + state.rawValue) as? [CGFloat]
+        if let v = rgba, v.count == 4 { return NSColor(srgbRed: v[0], green: v[1], blue: v[2], alpha: v[3]) }
+        return palette.first { $0.0 == state }!.1
+    }
+    private func item(_ title: String, _ action: Selector, data: Any? = nil) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        i.target = self; i.representedObject = data
+        return i
+    }
+    private func toggle(_ menu: NSMenu, _ name: String, _ key: String) {
+        let i = item(name, #selector(flip), data: key)
+        i.state = defaults.bool(forKey: key) ? .on : .off; menu.addItem(i)
+    }
+    private func choices(_ menu: NSMenu, _ title: String, _ key: String, _ values: [(String, Any)]) {
+        let sub = NSMenu()
+        for (name, value) in values {
+            let i = item(name, #selector(selectValue), data: [key: value])
+            i.state = (defaults.object(forKey: key) as? NSObject)?.isEqual(value) == true ? .on : .off
+            sub.addItem(i)
+        }
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = sub
+    }
+    func menu() -> NSMenu {
+        let m = NSMenu()
+        toggle(m, "Show state timers", "timer"); toggle(m, "Show Codex usage", "usage")
+        toggle(m, "Animate working agents", "animation")
+        choices(m, "Recently done", "recent", [5, 10, 15, 30, 60].map { ("\($0) minutes", $0) })
+        m.addItem(.separator())
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
+        let sounds = ["None"] + files.filter { $0.hasSuffix(".aiff") }.sorted().map { String($0.dropLast(5)) }
+        choices(m, "Needs-you sound", "needsSound", sounds.map { ($0, $0) })
+        choices(m, "Done sound", "doneSound", sounds.map { ($0, $0) })
+        toggle(m, "Mute sounds and notifications", "mute")
+        toggle(m, "Quiet hours", "quiet")
+        let times: [(String, Any)] = stride(from: 0, to: 1440, by: 30).map { (String(format: "%02d:%02d", $0 / 60, $0 % 60), $0) }
+        choices(m, "Quiet hours start", "start", times); choices(m, "Quiet hours end", "end", times)
+        let colors = NSMenu()
+        for (state, _) in palette {
+            colors.addItem(item(state == .open ? "Idle…" : state == .waiting ? "Attention…" : state.label + "…", #selector(pickColor), data: state.rawValue))
+        }
+        colors.addItem(item("Reset colors", #selector(resetColors)))
+        m.addItem(withTitle: "Colors", action: nil, keyEquivalent: "").submenu = colors
+        m.addItem(.separator())
+        let login = item("Start at login", #selector(toggleLogin))
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        m.addItem(login)
+        if !supportURL.isEmpty { m.addItem(item("Support Worklight", #selector(support))) }
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        m.addItem(withTitle: "Worklight \(version)", action: nil, keyEquivalent: "")
+        m.addItem(withTitle: "Quit Worklight", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        return m
+    }
+    @objc private func flip(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        defaults.set(!defaults.bool(forKey: key), forKey: key); changed?()
+    }
+    @objc private func selectValue(_ sender: NSMenuItem) {
+        guard let pair = (sender.representedObject as? [String: Any])?.first else { return }
+        defaults.set(pair.value, forKey: pair.key); changed?()
+    }
+    @objc private func pickColor(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let state = State(rawValue: name) else { return }
+        editingColor = state
+        let panel = NSColorPanel.shared
+        panel.color = color(state); panel.setTarget(self); panel.setAction(#selector(saveColor))
+        NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
+    }
+    @objc private func saveColor(_ panel: NSColorPanel) {
+        guard let state = editingColor, let c = panel.color.usingColorSpace(.sRGB) else { return }
+        defaults.set([c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent], forKey: "color." + state.rawValue); changed?()
+    }
+    @objc private func resetColors() {
+        for (state, _) in palette { defaults.removeObject(forKey: "color." + state.rawValue) }
+        changed?()
+    }
+    @objc private func support() { if let url = URL(string: supportURL), !supportURL.isEmpty { NSWorkspace.shared.open(url) } }
+    @objc private func toggleLogin() {
+        do {
+            let service = SMAppService.mainApp
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+            if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+}

@@ -1,0 +1,173 @@
+import Foundation
+
+public enum Agent: String, Codable, CaseIterable {
+    case codex = "Codex", claude = "Claude Code", grok = "Grok Build"
+    case bot = "Grok Bot", desktop = "Claude Mac app", dot = "dot"
+
+    public var app: String {
+        switch self {
+        case .desktop, .claude: return "Claude"
+        case .dot: return "ChatGPT"
+        default: return rawValue
+        }
+    }
+}
+
+public enum State: String, Codable {
+    case waiting = "needs-you", working, done, open = "app-open"
+    var priority: Int {
+        switch self { case .waiting: return 0; case .working: return 1; case .done: return 2; case .open: return 3 }
+    }
+    public var label: String {
+        switch self { case .waiting: return "Waiting"; case .working: return "Working"; case .done: return "Done"; case .open: return "app open" }
+    }
+}
+
+public enum Evidence {
+    case start, progress, pendingApproval, approval, resolved, completed, cancelled, ownerLost, presence, heartbeat
+}
+
+public struct Signal {
+    public let agent: Agent
+    public let id: String
+    public let project: String
+    public let event: Evidence
+    public let at: Double
+    public let desktop: Bool
+    public init(_ agent: Agent, _ id: String, _ project: String, _ event: Evidence, _ at: Double, desktop: Bool = false) {
+        self.agent = agent
+        self.id = id
+        self.project = project
+        self.event = event
+        self.at = at
+        self.desktop = desktop
+    }
+}
+
+public func validID(_ id: String) -> Bool {
+    let bytes = id.utf8
+    return !bytes.isEmpty && bytes.count <= 128 && bytes.first != 45 && bytes.allSatisfy {
+        (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+    }
+}
+
+public struct Row: Codable {
+    public let agent: Agent, id: String
+    public var project: String, state: State, enteredAt: Double, lastSeen: Double, ttl: Double
+    public var desktop: Bool
+    fileprivate var confirmedWait = false
+    public var action: String {
+        switch state {
+        case .waiting: return "Review approval"
+        case .working: return "Turn in progress"
+        case .done: return "Turn completed"
+        case .open: return "app open"
+        }
+    }
+    public var target: String {
+        if state != .open && validID(id) {
+            switch agent {
+            case .codex: return desktop ? "codex://threads/\(id)" : "codex resume \(id)"
+            case .claude: return "claude --resume \(id)"
+            case .grok: return "grok --resume \(id)"
+            default: break
+            }
+        }
+        return "Open \(agent.app)"
+    }
+}
+
+public struct Alert: Codable {
+    public let agent: Agent, id: String, project: String, state: State
+}
+
+public struct Options {
+    public var recent: Double = 600
+    public var mute = false, quiet = false
+    public var startMinute = 22 * 60, endMinute = 7 * 60
+    public init() {}
+    public func silent(at time: Double, calendar: Calendar = .current) -> Bool {
+        let parts = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: time))
+        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        let inRange = startMinute < endMinute ? (startMinute..<endMinute).contains(minute) : minute >= startMinute || minute < endMinute
+        return mute || (quiet && inRange)
+    }
+}
+
+public struct Display: Encodable {
+    public let title: String
+    public let rows: [Row]
+    public var state: State? { rows.first?.state }
+}
+
+public struct Model {
+    public init() {}
+    private var sessions = [String: Row]()
+    // Watermarks also cover cancellations, so a late disk read cannot resurrect a turn.
+    private var latest = [String: Double]()
+    public var options = Options()
+
+    public mutating func expire(at now: Double) {
+        sessions = sessions.filter { now - $0.value.lastSeen < lifetime($0.value) }
+        latest = latest.filter { now - $0.value < 86400 }
+    }
+    private func lifetime(_ row: Row) -> Double { row.state == .done ? options.recent : row.ttl }
+
+    public mutating func apply(_ s: Signal, now: Double, notify: Bool = true) -> Alert? {
+        let key = s.agent.rawValue + "/" + s.id
+        guard validID(s.id), s.at <= now + 1, now - s.at < 86400, s.at >= latest[key, default: -.infinity] else { return nil }
+        var old = sessions[key]
+        if let row = old, s.at - row.lastSeen >= lifetime(row) { old = nil; sessions[key] = nil }
+        let state: State
+        switch s.event {
+        case .ownerLost where old?.state != .working && old?.state != .waiting: return nil
+        case .ownerLost, .cancelled:
+            latest[key] = s.at
+            sessions[key] = nil
+            return nil
+        case .approval, .pendingApproval: state = .waiting
+        case .start, .progress: state = .working
+        case .resolved:
+            guard old?.state == .waiting || old?.state == .working else { return nil }
+            state = .working
+        case .heartbeat:
+            guard old == nil || old?.state == .working else { return nil }
+            state = .working
+        case .completed: state = .done
+        case .presence: state = .open
+        }
+        guard ![Agent.bot, .dot].contains(s.agent) || state == .open else { return nil }
+        latest[key] = s.at
+        let ttl = state == .open ? 15.0 : state == .done ? options.recent : 300
+        let entered = old?.state == state ? old!.enteredAt : s.at
+        let project = s.project.isEmpty ? old?.project ?? s.agent.rawValue : s.project
+        sessions[key] = Row(agent: s.agent, id: s.id, project: project, state: state,
+                            enteredAt: entered, lastSeen: s.at, ttl: ttl, desktop: s.desktop || old?.desktop == true)
+        let alreadyConfirmed = old?.state == .waiting && old?.confirmedWait == true
+        if state == .waiting {
+            sessions[key]?.confirmedWait = alreadyConfirmed || s.event == .approval
+        }
+        let newAlert = (s.event == .approval && !alreadyConfirmed) || (state == .done && old?.state != .done)
+        guard notify, newAlert, now - s.at < ttl, !options.silent(at: now) else { return nil }
+        return Alert(agent: s.agent, id: s.id, project: project, state: state)
+    }
+
+    public func display(at now: Double) -> Display {
+        let fresh = sessions.values.filter { now - $0.lastSeen < lifetime($0) }
+        let activeAgents = Set(fresh.filter { $0.state != .open }.map(\.agent))
+        let rows = fresh.filter { $0.state != .open || !activeAgents.contains($0.agent) }.sorted {
+            if $0.state != $1.state { return $0.state.priority < $1.state.priority }
+            if $0.enteredAt != $1.enteredAt { return $0.enteredAt > $1.enteredAt }
+            return ($0.agent.rawValue, $0.id) < ($1.agent.rawValue, $1.id)
+        }
+        let waiting = rows.filter { $0.state == .waiting }.count
+        let running = rows.filter { $0.state == .working }.count
+        let title = waiting > 0 ? "\(waiting) needs you" : running > 0 ? "\(running) running" : ""
+        return Display(title: title, rows: rows)
+    }
+}
+
+public func elapsed(_ seconds: Double) -> String {
+    let n = Int(max(0, seconds))
+    return n < 60 ? "\(n)s" : n < 3600 ? "\(n / 60)m" : "\(n / 3600)h"
+}

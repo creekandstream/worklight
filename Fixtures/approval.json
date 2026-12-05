@@ -1,0 +1,16 @@
+{
+  "now": 110,
+  "events": [
+    {"at":100,"agent":"Codex","stream":"first","record":{"type":"session_meta","payload":{"id":"first","cwd":"/example/orchard"}}},
+    {"at":100,"agent":"Codex","stream":"second","record":{"type":"session_meta","payload":{"id":"second","cwd":"/example/orchard"}}},
+    {"at":101,"agent":"Codex","stream":"first","record":{"type":"event_msg","payload":{"type":"task_started","turn_id":"a"}}},
+    {"at":101,"agent":"Codex","stream":"second","record":{"type":"event_msg","payload":{"type":"task_started","turn_id":"b"}}},
+    {"at":102,"agent":"Grok Build","stream":"g1","presence":true},
+    {"at":103,"agent":"Claude Code","stream":"c1","hook":{"at":103,"agent":"Claude Code","id":"c1","project":"map","event":"UserPromptSubmit"}},
+    {"at":104,"agent":"Claude Mac app","stream":"local","presence":true},
+    {"at":104,"agent":"Grok Bot","stream":"bot","presence":true},
+    {"at":104,"agent":"dot","stream":"dot","presence":true},
+    {"at":105,"agent":"Codex","stream":"first","hook":{"at":105,"agent":"Codex","id":"first","project":"orchard","event":"PermissionRequest"}},
+    {"at":106,"agent":"Codex","stream":"first","hook":{"at":106,"agent":"Codex","id":"first","project":"orchard","event":"PermissionRequest"}}
+  ]
+}
