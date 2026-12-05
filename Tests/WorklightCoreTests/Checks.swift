@@ -14,8 +14,40 @@ struct Checks {
             m.apply(Signal(.codex, id, "orchard", e, t), now: t)
         }
         try check(m.display(at: 0).title.isEmpty, "quiet idle")
+        let mediumGray: (CGFloat, CGFloat, CGFloat, CGFloat) = (0.48, 0.48, 0.48, 1)
+        try check(menuBarTint(for: m.display(at: 0).state, customColor: nil) == .template, "idle uses template tint")
+        try check(menuBarTint(for: .open, customColor: mediumGray) == .template, "app open uses template tint")
+        for state in [State.working, .waiting, .done] {
+            try check(menuBarTint(for: state, customColor: nil) == .system, "active state uses the dynamic default")
+            try check(menuBarTint(for: state, customColor: mediumGray) == .custom, "custom tint contrasts with both bars")
+            try check(menuBarTint(for: state, customColor: (0.02, 0.02, 0.02, 1)) == .template, "near-black tint fails on a dark bar")
+            try check(menuBarTint(for: state, customColor: (0.98, 0.98, 0.98, 1)) == .template, "near-white tint fails on a light bar")
+            try check(menuBarTint(for: state, customColor: (0.48, 0.48, 0.48, 0.2)) == .template, "translucent tint loses contrast")
+        }
+
+        var presence = Model()
+        _ = presence.apply(Signal(.bot, "presence", "", .presence, 10), now: 10)
+        guard let openRow = presence.display(at: 10).rows.first else {
+            throw CheckError.failed("Grok Bot presence row", #line)
+        }
+        let openTitle = menuRowTitle(RenderedRow(openRow, now: 15), showTimer: true)
+        try check(openRow.project == "Grok Bot" && openRow.target == "Open Grok Bot", "presence falls back to the app name and launch target")
+        try check(openTitle == "Grok Bot — app open", "app-open title omits repeated name, target and timer")
+
+        _ = presence.apply(Signal(.desktop, "active", "", .start, 10), now: 10)
+        guard let activeRow = presence.display(at: 10).rows.first else {
+            throw CheckError.failed("working desktop row", #line)
+        }
+        let activeTitle = menuRowTitle(RenderedRow(activeRow, now: 15), showTimer: false)
+        try check(activeRow.target == "Open Claude" && activeTitle == "Claude Mac app — Turn in progress",
+                  "active title omits the repeated name and launch target")
+
         for id in ["one", "two", "three"] { _ = apply(.start, 10, id: id) }
-        try check(m.display(at: 15).title == "3 running", "running count")
+        let running = m.display(at: 15)
+        try check(running.title == "3 running", "running count")
+        let codex = RenderedRow(running.rows[0], now: 15)
+        try check(menuRowTitle(codex, showTimer: false) == "Codex · orchard — Turn in progress", "working title")
+        try check(menuRowTitle(codex, showTimer: true) == "Codex · orchard — Turn in progress · Working 5s", "working title with timer")
         try check(apply(.pendingApproval, 16) == nil, "unvalidated file prompt stays silent")
         try check(apply(.approval, 16) != nil && apply(.approval, 17) == nil, "one alert per wait")
         let display = m.display(at: 18)

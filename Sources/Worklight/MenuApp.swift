@@ -20,7 +20,9 @@ private func glyph(_ agent: Agent?, frame: Int = 0) -> NSImage {
         case .bot: p.appendRoundedRect(NSRect(x: 3, y: 5, width: 12, height: 8), xRadius: 2, yRadius: 2); line([(6,9),(10,9)])
         case .desktop: line([(3,6),(3,13),(15,13),(15,6),(3,6)]); line([(7,3),(11,3)])
         case .dot: p.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12)); p.appendOval(in: NSRect(x: 8, y: 8, width: 2, height: 2))
-        case nil: p.appendOval(in: NSRect(x: 6, y: 6, width: 6, height: 6))
+        case nil:
+            p.appendOval(in: NSRect(x: 2, y: 3, width: 14, height: 14))
+            line([(9, 1), (9, 3)])
         }
         p.stroke()
         return true
@@ -83,11 +85,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             t.tolerance = 0.04; RunLoop.main.add(t, forMode: .common); animation = t
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
         let button = status.button
-        let agent = display.state == .open ? nil : display.rows.first?.agent
+        let agent = display.rows.first?.agent
         button?.image = glyph(agent, frame: frame)
         button?.imagePosition = display.title.isEmpty ? .imageOnly : .imageLeading
         button?.title = display.title
-        button?.contentTintColor = settings.color(display.state ?? .open)
+        button?.contentTintColor = settings.statusTint(for: display.state)
         button?.setAccessibilityLabel(display.title.isEmpty ? "Worklight" : display.title)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -97,11 +99,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if rows.isEmpty { menu.addItem(withTitle: "No active sessions", action: nil, keyEquivalent: "") }
         for row in rows {
             let r = RenderedRow(row, now: now)
-            let timer = settings.defaults.bool(forKey: "timer") && r.state != .open ? " · " + r.timer : ""
-            let i = NSMenuItem(title: "\(r.agent.rawValue) · \(r.project) — \(r.action)\(timer)", action: #selector(openRow), keyEquivalent: "")
+            let title = menuRowTitle(r, showTimer: settings.defaults.bool(forKey: "timer"))
+            let i = NSMenuItem(title: title, action: #selector(openRow), keyEquivalent: "")
             i.image = glyph(row.agent); i.target = self; i.representedObject = row
             i.toolTip = r.target
-            if r.target.hasPrefix("Open ") { i.title += " · " + r.target }
             menu.addItem(i)
         }
         if settings.defaults.bool(forKey: "usage") {

@@ -20,10 +20,21 @@ final class Settings: NSObject {
         o.recent = Double(defaults.integer(forKey: "recent") * 60)
         return o
     }
-    func color(_ state: State) -> NSColor {
-        let rgba = defaults.array(forKey: "color." + state.rawValue) as? [CGFloat]
-        if let v = rgba, v.count == 4 { return NSColor(srgbRed: v[0], green: v[1], blue: v[2], alpha: v[3]) }
-        return palette.first { $0.0 == state }!.1
+    private func customColor(_ state: State) -> NSColor? {
+        guard let rgba = defaults.array(forKey: "color." + state.rawValue) as? [CGFloat], rgba.count == 4 else { return nil }
+        return NSColor(srgbRed: rgba[0], green: rgba[1], blue: rgba[2], alpha: rgba[3])
+    }
+    private func defaultColor(_ state: State?) -> NSColor? {
+        palette.first { $0.0 == state }?.1
+    }
+    func statusTint(for state: State?) -> NSColor? {
+        let custom = state.flatMap { customColor($0) }
+        let components = custom.map { ($0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent) }
+        switch menuBarTint(for: state, customColor: components) {
+        case .template: return nil
+        case .system: return defaultColor(state)
+        case .custom: return custom
+        }
     }
     private func item(_ title: String, _ action: Selector, data: Any? = nil) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -58,8 +69,8 @@ final class Settings: NSObject {
         let times: [(String, Any)] = stride(from: 0, to: 1440, by: 30).map { (String(format: "%02d:%02d", $0 / 60, $0 % 60), $0) }
         choices(m, "Quiet hours start", "start", times); choices(m, "Quiet hours end", "end", times)
         let colors = NSMenu()
-        for (state, _) in palette {
-            colors.addItem(item(state == .open ? "Idle…" : state == .waiting ? "Attention…" : state.label + "…", #selector(pickColor), data: state.rawValue))
+        for (state, _) in palette where state != .open {
+            colors.addItem(item(state == .waiting ? "Attention…" : state.label + "…", #selector(pickColor), data: state.rawValue))
         }
         colors.addItem(item("Reset colors", #selector(resetColors)))
         m.addItem(withTitle: "Colors", action: nil, keyEquivalent: "").submenu = colors
@@ -82,10 +93,11 @@ final class Settings: NSObject {
         defaults.set(pair.value, forKey: pair.key); changed?()
     }
     @objc private func pickColor(_ sender: NSMenuItem) {
-        guard let name = sender.representedObject as? String, let state = State(rawValue: name) else { return }
+        guard let name = sender.representedObject as? String, let state = State(rawValue: name),
+              let color = customColor(state) ?? defaultColor(state) else { return }
         editingColor = state
         let panel = NSColorPanel.shared
-        panel.color = color(state); panel.setTarget(self); panel.setAction(#selector(saveColor))
+        panel.color = color; panel.setTarget(self); panel.setAction(#selector(saveColor))
         NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
     }
     @objc private func saveColor(_ panel: NSColorPanel) {
