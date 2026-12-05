@@ -24,12 +24,3 @@ public func menuBarTint(for state: State?, customColor: (red: CGFloat, green: CG
     }
     return .custom
 }
-
-public func menuRowTitle(_ row: RenderedRow, showTimer: Bool) -> String {
-    let agent = row.agent.rawValue
-    if row.state == .open { return "\(agent) — \(row.action)" }
-
-    let name = row.project == agent ? agent : "\(agent) · \(row.project)"
-    let timer = showTimer ? " · \(row.timer)" : ""
-    return "\(name) — \(row.action)\(timer)"
-}

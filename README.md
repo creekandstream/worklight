@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/banner.png" alt="Worklight" width="100%"></p>
+<p align="center"><img src="docs/images/banner.png" alt="Worklight: Know when your AI coding agents need you" width="100%"></p>
 
 <h1 align="center">Worklight</h1>
 
@@ -12,7 +12,7 @@
 
 Made by [Creek and Stream](https://creekandstream.com/worklight/).
 
-Worklight is a macOS menu bar light for local AI coding agents. Click the light to see sessions, then select a row to open the associated tool or saved session.
+Worklight is a free, open-source macOS menu bar light for local AI coding agents, including Codex, Claude Code, and Grok Build. Click the light to see your sessions, then select a row to open its tool or saved session.
 
 <p align="center">
   <img src="docs/images/menu-dark-2x.png" alt="Worklight menu in dark mode" width="320">
@@ -20,41 +20,43 @@ Worklight is a macOS menu bar light for local AI coding agents. Click the light 
 </p>
 
 <p align="center">
-  <img src="docs/images/menubar-states-2x.png" alt="Working red, Needs you orange, Done blue, Available green" width="320">
+  <img src="docs/images/menubar-states-2x.png" alt="Worklight states: Working (red), Needs you (orange), Done (blue), Available (green)" width="320">
 </p>
 
 ## Features
 
-- **Menu bar status.** See the highest-priority session at a glance. Needs you takes priority over Working, Done, and Available.
-- **Session rows.** Each row shows the project, agent icon, and state, with an optional elapsed timer.
-- **Codex usage.** See the last observed remaining allowance and reset time for the 5-hour and weekly windows while each reading is current.
+- **Menu bar status.** The light shows your highest-priority session at a glance. Needs you takes priority over Working, Done, and Available.
+- **Session rows.** Each row shows the project, the agent's icon, and its state, with an optional elapsed timer.
+- **Codex usage.** See the most recent remaining allowance and reset time for the 5-hour and weekly windows. Each reading clears at its reset time until a newer one appears.
 - **Options.** Adjust sounds, notifications, quiet hours, timers, state colors, and how long completed sessions stay visible.
 
 ## Supported agents
 
-| Agent | Detection |
-| --- | --- |
-| Codex | Task states verified for the CLI. Desktop click-through is unverified live. |
-| Grok Build | Task states verified from local session events. Live approval timing still needs a check. |
-| Claude Code | Task states use documented hooks and are unverified live. |
-| Grok Bot, Claude Mac app, ChatGPT Mac app | App-open presence shows as Available. Claude Mac app local Code hook handling is documented and unverified live. |
+- **Codex:** Task states are verified for the CLI. Click-through to the Codex desktop app has not been verified live.
+- **Grok Build:** Task states are verified from local session events. Approval timing has not been checked live yet.
+- **Claude Code:** Task states come from documented hooks and have not been verified live.
+- **Grok Bot, Claude Mac app, ChatGPT Mac app:** Each shows as Available while the app is open. The Claude Mac app's local Code hook handling follows its documentation and has not been verified live.
 
-See the [detection notes](NOTES.md) for the evidence behind each status.
+The evidence behind each status is in the [detection notes](NOTES.md).
 
 ## Build and run
 
-Requires macOS 13 Ventura or later and Swift 5.8 or later, available through Xcode or the Command Line Tools. From the repository root, run
+Requirements: macOS 13 Ventura or later, and Swift 5.8 or later (included with Xcode or the Command Line Tools).
+
+From the repository root, run `scripts/build-app.sh`, then open `out/Worklight.app`.
 
 ```sh
 scripts/build-app.sh
 open out/Worklight.app
 ```
 
-Run `scripts/proof.sh` for the build and automated checks. See the [live checklist](LIVE-CHECKLIST.md) for manual checks.
+To run the build and automated checks, run `scripts/proof.sh`. Manual checks are in the [live checklist](LIVE-CHECKLIST.md).
 
 ## Optional hooks
 
-Codex rollouts and Grok Build session events work without hooks. Install hooks to let supported clients write local event receipts, including approval prompts.
+To install, run `scripts/hooks.sh install`. To remove, run `scripts/hooks.sh remove`.
+
+Codex rollouts and Grok Build session events work without hooks. Installing hooks lets supported clients write local event receipts, including approval prompts.
 
 ```sh
 scripts/hooks.sh install
@@ -62,19 +64,35 @@ scripts/hooks.sh status
 scripts/hooks.sh remove
 ```
 
-The installer backs up existing configuration files before adding Worklight handlers to `~/.codex/hooks.json`, `~/.claude/settings.json`, and `~/.grok/hooks/worklight.json`. Removal removes those handlers and preserves unrelated settings. Restart the affected clients after installation or removal, and review hook trust after installation. Keep the repository at the installed path until you remove the hooks.
+The installer backs up your existing configuration files, then adds Worklight handlers to `~/.codex/hooks.json`, `~/.claude/settings.json`, and `~/.grok/hooks/worklight.json`. Removing the hooks deletes only those handlers and leaves unrelated settings in place.
+
+After installing:
+
+- Restart the affected clients.
+- Review hook trust in Codex (`/hooks`).
+- Keep the repository at the installed path until you remove the hooks.
+
+After removing, restart the affected clients.
 
 ## How it works and privacy
 
-Worklight reads local agent lifecycle events, project basenames, and usage counters. It checks for running apps to show availability. Optional hooks store a bounded history of event receipts locally. Receipts exclude prompts, replies, tool arguments, and credentials. Worklight runs locally with no network calls or telemetry.
+Worklight reads local agent lifecycle events, project folder names (basenames only), and usage counters. It checks which apps are running to show availability. Optional hooks keep a limited history of event receipts on your Mac. Receipts never include prompts, replies, tool arguments, or credentials.
+
+Worklight runs entirely on your Mac. It makes no network calls and sends no telemetry.
 
 ## FAQ
 
-**What do the macOS menu bar colors mean?** Red means Working, orange means Needs you, blue means Done, and green means Available. The idle lamp uses the uncolored system appearance when no agent app is open and no session state is visible.
+**What do the macOS menu bar colors mean?**
 
-**Does Worklight support Codex, Claude Code, and Grok?** Yes. Worklight reads Codex CLI and Grok Build task events and uses documented hooks for Claude Code. Claude Code detection still needs live verification. Grok Bot appears as Available when open.
+Red means Working, orange means Needs you, blue means Done, and green means Available. When no agent app is open and no session state is showing, the light uses the standard, uncolored system appearance.
 
-**Where does Codex usage come from?** Worklight reads the latest usable rate-limit record from local Codex rollouts. Each window expires at its reset time until a fresh record appears.
+**Does Worklight support Codex, Claude Code, and Grok?**
+
+Yes, with one caveat. Worklight reads Codex CLI and Grok Build task events directly, and uses documented hooks for Claude Code. Claude Code detection has not been verified live yet. Grok Bot shows as Available while it is open.
+
+**Where does Codex usage come from?**
+
+Worklight reads the latest usable rate-limit record from your local Codex rollouts. Each window's reading expires at its reset time until a newer record appears.
 
 ## License
 
@@ -82,4 +100,4 @@ Worklight reads local agent lifecycle events, project basenames, and usage count
 
 ## Trademarks
 
-Codex and OpenAI are trademarks of OpenAI; Claude and Anthropic are trademarks of Anthropic; Grok and xAI are trademarks of xAI. Icons come from LobeHub Icons (MIT) and are used only to identify each tool. Worklight isn't affiliated with or endorsed by any of them.
+Codex, ChatGPT, and OpenAI are trademarks of OpenAI. Claude and Anthropic are trademarks of Anthropic. Grok and xAI are trademarks of xAI. Icons come from LobeHub Icons (MIT) and are used only to identify each tool. Worklight is not affiliated with or endorsed by any of these companies.

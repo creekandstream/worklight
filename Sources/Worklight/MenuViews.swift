@@ -269,13 +269,20 @@ func writeMenuSheets(in directory: URL) throws {
         Signal(.codex, "done", "web-client", .completed, now - 120),
         Signal(.bot, "app", "", .presence, now)
     ] { _ = model.apply(signal, now: now, notify: false) }
-    let app = MenuApp(demo: false)
-    let menu = app.fixtureMenu(rows: model.display(at: now).rows, usage: usage, now: now)
-    let width = ceil(menu.size.width)
+    // Render the live views directly without creating an NSMenu in a headless session.
+    let rows = model.display(at: now).rows.map { row -> SessionMenuView in
+        let view = SessionMenuView(icon: renderGlyph(GlyphKey(agent: row.agent)))
+        view.update(row, now: now, showTimer: true, dot: Settings.defaultColor(row.state) ?? .secondaryLabelColor)
+        return view
+    }
+    let usageView = UsageMenuView(frame: .zero)
+    guard usageView.update(usage, now: now) else { throw MenuSheetError.fixture }
+    let views: [NSView] = rows.map { $0 } + [usageView]
+    let width = ceil(views.map { $0.bounds.width }.max() ?? 0)
     guard (1...320).contains(width) else { throw MenuSheetError.width(width) }
-    let items = menu.items.filter { !$0.isHidden }
-    let heights = items.map { $0.view?.frame.height ?? ($0.isSeparatorItem ? 10 : 26) }
-    let height = heights.reduce(12, +)
+    let separatorHeight: CGFloat = 10
+    let optionsHeight: CGFloat = 26
+    let height = views.reduce(12 + 2 * separatorHeight + optionsHeight) { $0 + $1.bounds.height }
     let bounds = NSRect(x: 0, y: 0, width: width, height: height)
 
     for (name, appearanceName) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
@@ -286,24 +293,24 @@ func writeMenuSheets(in directory: URL) throws {
                 NSColor.windowBackgroundColor.setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
                 var y = height - 6
-                for (item, itemHeight) in zip(items, heights) {
-                    y -= itemHeight
-                    if let view = item.view {
-                        cg.saveGState()
-                        cg.translateBy(x: (width - view.bounds.width) / 2, y: y)
-                        view.draw(view.bounds)
-                        cg.restoreGState()
-                    } else if item.isSeparatorItem {
-                        NSColor.separatorColor.setFill()
-                        NSRect(x: 14, y: y + 5, width: width - 28, height: 1 / CGFloat(scale)).fill()
-                    } else {
-                        let rect = NSRect(x: 14, y: y, width: width - 28, height: itemHeight)
-                        drawMenuText(item.title, in: rect, font: .menuFont(ofSize: 0), color: .labelColor)
-                        if item.hasSubmenu {
-                            drawMenuText("›", in: rect, font: .menuFont(ofSize: 0), color: .labelColor, alignment: .right)
-                        }
-                    }
+                func drawSeparator() {
+                    y -= separatorHeight
+                    NSColor.separatorColor.setFill()
+                    NSRect(x: inset, y: y + separatorHeight / 2, width: width - 2 * inset,
+                           height: 1 / CGFloat(scale)).fill()
                 }
+                for view in views {
+                    if view === usageView { drawSeparator() }
+                    y -= view.bounds.height
+                    cg.saveGState()
+                    cg.translateBy(x: (width - view.bounds.width) / 2, y: y)
+                    view.draw(view.bounds)
+                    cg.restoreGState()
+                }
+                drawSeparator()
+                let options = NSRect(x: inset, y: y - optionsHeight, width: width - 2 * inset, height: optionsHeight)
+                drawMenuText("Options", in: options, font: .menuFont(ofSize: 0), color: .labelColor)
+                drawMenuText("›", in: options, font: .menuFont(ofSize: 0), color: .labelColor, alignment: .right)
             }
         }
     }

@@ -145,12 +145,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = options
     }
 
-    func fixtureMenu(rows: [Row], usage: Usage, now: Double) -> NSMenu {
-        self.usage = usage
-        rebuildMenu(showUsage: true, options: NSMenu())
-        refreshMenu(rows: rows, now: now, showTimer: true) { Settings.defaultColor($0) ?? .secondaryLabelColor }
-        return menu
-    }
     func menuWillOpen(_ menu: NSMenu) {
         menuTimer?.invalidate()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in

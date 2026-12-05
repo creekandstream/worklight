@@ -34,10 +34,10 @@ def descendants(pid):
         capacity *= 2
 
 
-with tempfile.TemporaryFile() as log:
+with tempfile.TemporaryDirectory() as fixture, tempfile.TemporaryFile() as log:
     start = time.monotonic()
     app = subprocess.Popen([sys.argv[1], "--headless-idle"], stderr=log,
-                           env={**os.environ, "WORKLIGHT_DEBUG": "1"})
+                           env={**os.environ, "WORKLIGHT_DEBUG": "1", "TMPDIR": fixture})
     try:
         cpu_times = {}
         peak = 0

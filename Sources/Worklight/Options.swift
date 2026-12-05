@@ -94,7 +94,7 @@ final class Settings: NSObject {
         choices(m, "Quiet hours start", "start", times); choices(m, "Quiet hours end", "end", times)
         let colors = NSMenu()
         for (state, _) in Self.palette {
-            colors.addItem(item(state == .waiting ? "Attention…" : state.label + "…", #selector(pickColor), data: state.rawValue))
+            colors.addItem(item(state == .waiting ? "Needs you…" : state.label + "…", #selector(pickColor), data: state.rawValue))
         }
         colors.addItem(item("Reset colors", #selector(resetColors)))
         m.addItem(withTitle: "Colors", action: nil, keyEquivalent: "").submenu = colors

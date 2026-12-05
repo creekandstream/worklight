@@ -159,14 +159,17 @@ glyph_sheet() {
 }
 check 'padded glyphs and 1x/2x PNG sheet with idle and provider marks' glyph_sheet
 menu_sheets() {
-    local file renderer=.build/menu-renderer
-    rm -f .build/menu-{light,dark}-{1,2}x.png || return 1
-    # AppKit can measure menus without a GUI session when run as a command-line tool.
-    mkdir -p "$renderer" &&
-        cp "$bin" "$renderer/Worklight" &&
-        cp -R "$app/Contents/Resources/ProviderIcons" "$renderer/" &&
-        "$renderer/Worklight" --menu-sheet .build || return 1
-    for file in .build/menu-{light,dark}-{1,2}x.png; do
+    local file log=.build/menu-sheet.stderr
+    local -a sheets
+    sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png)
+    rm -f "${sheets[@]}" || return 1
+    if ! WORKLIGHT_DEBUG=1 "$bin" --menu-sheet .build 2>"$log" ||
+        /usr/bin/grep -Fq 'using drawn' "$log"; then
+        cat "$log" >&2
+        return 1
+    fi
+    echo 'In-bundle menu renderer reported no provider glyph fallbacks'
+    for file in "${sheets[@]}"; do
         [[ -s "$file" ]] || return 1
         echo "$file ($(stat -f %z "$file") bytes)"
     done

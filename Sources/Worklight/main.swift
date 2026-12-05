@@ -24,7 +24,7 @@ if args.first == "--simulate", args.count == 2 {
         exit(2)
     }
 } else if args == ["--headless-idle"] {
-    let monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: false)
+    let monitor = Monitor(home: FileManager.default.temporaryDirectory, demo: true)
     if ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1" {
         monitor.update = { _, _, initialRead in
             if initialRead { fputs("Worklight status: headless monitor read completed\n", stderr) }

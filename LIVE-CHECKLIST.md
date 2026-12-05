@@ -1,8 +1,8 @@
 # Worklight live checks
 
 - [ ] From the repository root in a logged-in session, run `open out/Worklight.app`, allow notifications, and confirm the menu bar light appears.
-- [ ] Icon visible by eye on each display, idle, app-open and working; then with High-contrast icon on.
-- [ ] Icon stays visible by eye through idle, app-open, working (blue), done (green), needs-you (orange).
+- [ ] Icon visible by eye on each display, idle, Available and Working; then with High-contrast icon on.
+- [ ] Icon stays visible by eye through idle, Available, Working (red), Done (blue), Needs you (orange).
 - [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude and grok installed.
 - [ ] Codex CLI — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
 - [ ] Open the menu while Codex works; the Working timer ticks every second.
@@ -15,8 +15,8 @@
 - [ ] Claude Code (unverified live) — on a supported installation, restart the client, confirm its loaded hooks from `~/.claude/settings.json`, then test allow, deny, continued Stop, final Stop, background work, cancellation and session resume.
 - [ ] Claude Mac app (unverified live) — repeat the Claude checks in local Desktop Code, verify desktop attribution and Open Claude, then compare ordinary Chat and cloud Code.
 - [ ] Grok Build — confirm the dedicated hook from `~/.grok/hooks/worklight.json` is loaded, compare a visible approval with an automatic decision, and verify resolve, completion, cancellation and exact resume with two sessions.
-- [ ] Grok Bot — open and quit the app, verifying “app open” at lowest priority and Open Grok Bot.
-- [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “app open” and Open ChatGPT.
+- [ ] Grok Bot — open and quit the app, verifying “Available” at lowest priority and Open Grok Bot.
+- [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “Available” and Open ChatGPT.
 - [ ] Turn on mute, then quiet hours. Trigger a new wait during each and verify the row updates silently.
 - [ ] Run `scripts/hooks.sh remove` and verify Codex hooks.json, Claude settings.json and Grok hooks/worklight.json against their timestamped sibling backups, preserving later edits and removing newly created files.
 - [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and run `scripts/hooks.sh status` to confirm all three are absent.

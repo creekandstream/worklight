@@ -31,24 +31,19 @@ struct Checks {
         guard let openRow = presence.display(at: 10).rows.first else {
             throw CheckError.failed("Grok Bot presence row", #line)
         }
-        let openTitle = menuRowTitle(RenderedRow(openRow, now: 15), showTimer: true)
         try check(openRow.project == "Grok Bot" && openRow.target == "Open Grok Bot", "presence falls back to the app name and launch target")
-        try check(openTitle == "Grok Bot — Available", "Available title omits repeated name, target and timer")
+        try check(RenderedRow(openRow, now: 15).action == "Available", "presence action")
 
         _ = presence.apply(Signal(.desktop, "active", "", .start, 10), now: 10)
         guard let activeRow = presence.display(at: 10).rows.first else {
             throw CheckError.failed("working desktop row", #line)
         }
-        let activeTitle = menuRowTitle(RenderedRow(activeRow, now: 15), showTimer: false)
-        try check(activeRow.target == "Open Claude" && activeTitle == "Claude Mac app — Turn in progress",
-                  "active title omits the repeated name and launch target")
+        try check(activeRow.project == "Claude Mac app" && activeRow.target == "Open Claude",
+                  "active desktop row uses the app name and launch target")
 
         for id in ["one", "two", "three"] { _ = apply(.start, 10, id: id) }
         let running = m.display(at: 15)
         try check(running.title == "3 running", "running count")
-        let codex = RenderedRow(running.rows[0], now: 15)
-        try check(menuRowTitle(codex, showTimer: false) == "Codex · orchard — Turn in progress", "working title")
-        try check(menuRowTitle(codex, showTimer: true) == "Codex · orchard — Turn in progress · Working 5s", "working title with timer")
         try check(apply(.pendingApproval, 16) == nil, "unvalidated file prompt stays silent")
         try check(apply(.approval, 16) != nil && apply(.approval, 17) == nil, "one alert per wait")
         let display = m.display(at: 18)
@@ -91,11 +86,11 @@ struct Checks {
         _ = model.apply(Signal(.codex, "shared", "orchard", .start, 10), now: 10)
         let before = model.display(at: 15).rows
         let later = model.display(at: 16).rows
-        let originalTitle = menuRowTitle(RenderedRow(before[0], now: 15), showTimer: true)
-        let laterTitle = menuRowTitle(RenderedRow(later[0], now: 16), showTimer: true)
+        let originalTimer = RenderedRow(before[0], now: 15).timer
+        let laterTimer = RenderedRow(later[0], now: 16).timer
         let original = before.map(MenuRowIdentity.init)
-        try check(originalTitle != laterTitle && menuRowUpdate(from: original, to: later.map(MenuRowIdentity.init)) == .updateTitles,
-                  "elapsed time changes the title in place")
+        try check(originalTimer != laterTimer && menuRowUpdate(from: original, to: later.map(MenuRowIdentity.init)) == .updateTitles,
+                  "elapsed time updates the row in place")
 
         _ = model.apply(Signal(.grok, "shared", "garden", .start, 16), now: 16)
         let added = model.display(at: 16).rows.map(MenuRowIdentity.init)
