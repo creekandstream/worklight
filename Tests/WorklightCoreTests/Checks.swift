@@ -110,26 +110,58 @@ struct Checks {
     }
 
     private static func statusPresentation() throws {
+        let blue = StatusRGBA(red: 0, green: 0.48, blue: 1, alpha: 1)
+        let green = StatusRGBA(red: 0.19, green: 0.82, blue: 0.35, alpha: 1)
+        let black = StatusRGBA(red: 0, green: 0, blue: 0, alpha: 1)
+        let translucent = StatusRGBA(red: 0, green: 0.48, blue: 1, alpha: 0.2)
+        for state in [State.working, .waiting, .done] {
+            try check(statusGlyphRendering(for: state, resolvedColor: blue, onDarkBar: true) == .colored(blue),
+                      "active states draw in the passing color")
+            for color in [black, translucent, nil] {
+                try check(statusGlyphRendering(for: state, resolvedColor: color, onDarkBar: true) == .template,
+                          "missing or low-contrast colors use the template")
+            }
+        }
+        for state in [State.open, nil] {
+            try check(statusGlyphRendering(for: state, resolvedColor: blue, onDarkBar: true) == .template,
+                      "idle and app-open use the template even with a passing color")
+        }
+        try check(statusGlyphRendering(for: .working, resolvedColor: black, onDarkBar: false) == .colored(black),
+                  "contrast uses the current bar appearance")
+        try check(statusGlyphRendering(for: .working, resolvedColor: blue, onDarkBar: true, highContrast: true) == .template,
+                  "the high-contrast badge uses no state color")
+
         let first = GlyphKey(agent: .codex, frame: 0)
-        let next = GlyphKey(agent: .codex, frame: 1)
+        let runningKey = GlyphKey(agent: .codex, rendering: .colored(blue), appearanceName: "Dark")
+        let next = GlyphKey(agent: .codex, frame: 1, rendering: .colored(blue), appearanceName: "Dark")
+        let otherColor = GlyphKey(agent: .codex, frame: 1, rendering: .colored(green), appearanceName: "Dark")
+        let otherAppearance = GlyphKey(agent: .codex, frame: 1, rendering: .colored(blue), appearanceName: "Light")
         let fallback = GlyphKey(agent: .codex, frame: 1, highContrast: true)
         let cache = [first: "first", next: "next", fallback: "fallback", GlyphKey(agent: .grok): "Grok"]
         try check(cache[GlyphKey(agent: .codex, frame: 0)] == "first", "equal agent and frame reuse the cache key")
-        try check(cache.count == 4, "each frame, appearance and agent has its own cache key")
+        try check(cache.count == 4, "frames, badge and agent glyphs have distinct cache keys")
+        try check(cache[GlyphKey(agent: .codex, frame: 1, rendering: .colored(blue), appearanceName: "Dark")] == "next",
+                  "identical inputs reuse the colored cache key")
+        try check(cache[otherColor] == nil && cache[otherAppearance] == nil,
+                  "color and appearance each change the cache key")
 
-        let idle = StatusButtonValues<String>(image: GlyphKey(agent: nil), title: "", tint: nil)
-        let running = StatusButtonValues(image: first, title: "1 running", tint: "blue")
-        let animated = StatusButtonValues(image: next, title: "1 running", tint: "blue")
-        let highContrast = StatusButtonValues<String>(image: fallback, title: "1 running", tint: nil)
-        let twoRunning = StatusButtonValues(image: next, title: "2 running", tint: "blue")
-        try check(idle.changes(from: nil) == [.image, .title, .imagePosition, .tint, .accessibilityLabel],
+        let idle = StatusButtonValues(image: GlyphKey(agent: nil), title: "")
+        let running = StatusButtonValues(image: runningKey, title: "1 running")
+        let animated = StatusButtonValues(image: next, title: "1 running")
+        let highContrast = StatusButtonValues(image: fallback, title: "1 running")
+        let twoRunning = StatusButtonValues(image: next, title: "2 running")
+        let recolored = StatusButtonValues(image: otherColor, title: animated.title)
+        let appearanceChanged = StatusButtonValues(image: otherAppearance, title: animated.title)
+        try check(idle.changes(from: nil) == [.image, .title, .imagePosition, .accessibilityLabel],
                   "first application initializes all fields")
         try check(running.changes(from: running).isEmpty && idle.changes(from: idle).isEmpty,
                   "unchanged status needs no assignments")
-        try check(running.changes(from: idle) == [.image, .title, .imagePosition, .tint, .accessibilityLabel],
+        try check(running.changes(from: idle) == [.image, .title, .imagePosition, .accessibilityLabel],
                   "an idle-to-running change updates each affected field")
         try check(animated.changes(from: running) == [.image], "an animation frame updates only the image")
-        try check(highContrast.changes(from: animated) == [.image, .tint], "high contrast switches the image and clears the tint")
+        try check(highContrast.changes(from: animated) == [.image, .title], "high contrast changes the image and title style")
+        try check(recolored.changes(from: animated) == [.image, .title], "a color change redraws the image and the title")
+        try check(appearanceChanged.changes(from: animated) == [.image], "the image redraws after an appearance change")
         try check(twoRunning.changes(from: animated) == [.title, .accessibilityLabel],
                   "a title change preserves the position when the title stays visible")
     }

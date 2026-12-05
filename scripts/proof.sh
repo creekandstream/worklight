@@ -97,6 +97,13 @@ else
 fi
 check 'six-agent simulation and two-session acceptance' simulate
 check 'offline source scan' network
+no_status_button_tint() {
+    local result
+    /usr/bin/grep -Frl 'contentTintColor' Sources/
+    result=$?
+    [[ $result == 1 ]]
+}
+check 'status button tint source scan' no_status_button_tint
 check 'temporary HOME hook lifecycle' /usr/bin/python3 -IB scripts/test-hooks.py
 check '60-second idle CPU below 2%' /usr/bin/python3 -IB scripts/idle.py "$bin"
 check 'product files, commit messages and empty git remote' hygiene

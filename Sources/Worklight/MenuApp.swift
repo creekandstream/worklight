@@ -27,12 +27,17 @@ private func glyphPath(_ agent: Agent?) -> NSBezierPath {
     return p
 }
 
+private extension StatusRGBA {
+    var appKitColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
+}
+
 private func renderGlyph(_ key: GlyphKey) -> NSImage {
     let size = key.highContrast ? NSSize(width: 22, height: 16) : NSSize(width: 18, height: 18)
     let image = NSImage(size: size)
-    image.isTemplate = !key.highContrast
+    image.isTemplate = !key.highContrast && key.rendering == .template
     let path = glyphPath(key.agent)
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
+    let stroke = key.rendering.color?.appKitColor ?? .black
     for scale in [1, 2] {
         guard let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
@@ -53,7 +58,7 @@ private func renderGlyph(_ key: GlyphKey) -> NSImage {
             cg.translateBy(x: (size.width - 18 * glyphScale) / 2, y: (size.height - 18 * glyphScale) / 2)
             cg.scaleBy(x: glyphScale, y: glyphScale)
         }
-        NSColor.black.withAlphaComponent(alpha[key.frame]).setStroke()
+        stroke.withAlphaComponent(stroke.alphaComponent * alpha[key.frame]).setStroke()
         path.stroke()
         NSGraphicsContext.restoreGraphicsState()
         bitmap.size = size
@@ -73,7 +78,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private var usageItems: (unavailable: NSMenuItem, windows: [NSMenuItem], updated: NSMenuItem)?
     private var center: UNUserNotificationCenter?
     private var glyphs: [GlyphKey: NSImage] = [:]
-    private var appliedStatus: StatusButtonValues<NSColor>?
+    private var appliedStatus: StatusButtonValues?
     private let debugStatus = ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1"
     let demo: Bool
     init(demo: Bool) {
@@ -138,25 +143,36 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
         guard let button = status.button else { return }
         let highContrast = settings.defaults.bool(forKey: "highContrast")
-        let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast)
-        let values = StatusButtonValues(image: key, title: display.title,
-                                        tint: highContrast ? nil : settings.statusTint(for: display.state))
+        // Refreshes also run on the monitor tick when there is no animation.
+        let appearance = button.effectiveAppearance
+        var rendering: GlyphRendering = .template
+        if !highContrast, let candidate = settings.statusTint(for: display.state) {
+            appearance.performAsCurrentDrawingAppearance {
+                guard let color = candidate.usingColorSpace(.sRGB) else { return }
+                let rgba = StatusRGBA(red: color.redComponent, green: color.greenComponent,
+                                      blue: color.blueComponent, alpha: color.alphaComponent)
+                let onDarkBar = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                rendering = statusGlyphRendering(for: display.state, resolvedColor: rgba, onDarkBar: onDarkBar)
+            }
+        }
+        let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast,
+                           rendering: rendering, appearanceName: rendering == .template ? nil : appearance.name.rawValue)
+        let values = StatusButtonValues(image: key, title: display.title)
         let changes = values.changes(from: appliedStatus)
         if changes.contains(.image) {
             button.image = glyph(for: key)
             logStatus("image key=(agent: \(key.agent?.rawValue ?? "idle"), frame: \(key.frame)), highContrast=\(key.highContrast)")
         }
         if changes.contains(.title) {
-            button.title = values.title
+            button.attributedTitle = NSAttributedString(string: values.title, attributes: [
+                .font: NSFont.menuBarFont(ofSize: 0),
+                .foregroundColor: rendering.color?.appKitColor ?? NSColor.labelColor
+            ])
             logStatus("title=\(String(reflecting: values.title))")
         }
         if changes.contains(.imagePosition) {
             button.imagePosition = values.showsTitle ? .imageLeading : .imageOnly
             logStatus("imagePosition=\(values.showsTitle ? "imageLeading" : "imageOnly")")
-        }
-        if changes.contains(.tint) {
-            button.contentTintColor = values.tint
-            logStatus("tint=\(values.tint?.description ?? "nil")")
         }
         if changes.contains(.accessibilityLabel) {
             button.setAccessibilityLabel(values.accessibilityLabel)
