@@ -10,6 +10,7 @@ private func record(_ json: String) throws -> Record { try JSONDecoder().decode(
 struct Checks {
     static func model() throws {
         try statusPresentation()
+        try menuRowUpdates()
         var m = Model()
         func apply(_ e: Evidence, _ t: Double, id: String = "one") -> Alert? {
             m.apply(Signal(.codex, id, "orchard", e, t), now: t)
@@ -84,6 +85,28 @@ struct Checks {
         _ = apply(.cancelled, 1005)
         _ = m.apply(Signal(.codex,"one","orchard",.start,1002), now: 1006)
         try check(m.display(at: 1006).rows.isEmpty, "late start after cancellation")
+    }
+
+    private static func menuRowUpdates() throws {
+        var model = Model()
+        _ = model.apply(Signal(.codex, "shared", "orchard", .start, 10), now: 10)
+        let before = model.display(at: 15).rows
+        let later = model.display(at: 16).rows
+        let originalTitle = menuRowTitle(RenderedRow(before[0], now: 15), showTimer: true)
+        let laterTitle = menuRowTitle(RenderedRow(later[0], now: 16), showTimer: true)
+        let original = before.map(MenuRowIdentity.init)
+        try check(originalTitle != laterTitle && menuRowUpdate(from: original, to: later.map(MenuRowIdentity.init)) == .updateTitles,
+                  "elapsed time changes the title in place")
+
+        _ = model.apply(Signal(.grok, "shared", "garden", .start, 16), now: 16)
+        let added = model.display(at: 16).rows.map(MenuRowIdentity.init)
+        try check(menuRowUpdate(from: original, to: added) == .rebuild, "adding a session rebuilds the rows")
+        try check(menuRowUpdate(from: added, to: Array(added.reversed())) == .updateTitles,
+                  "priority changes keep the same items in their current order")
+        _ = model.apply(Signal(.codex, "shared", "orchard", .cancelled, 17), now: 17)
+        let removed = model.display(at: 17).rows.map(MenuRowIdentity.init)
+        try check(menuRowUpdate(from: added, to: removed) == .rebuild, "removing a session rebuilds the rows")
+        try check(menuRowUpdate(from: original, to: removed) == .rebuild, "the same session ID from a different agent rebuilds the rows")
     }
 
     private static func statusPresentation() throws {

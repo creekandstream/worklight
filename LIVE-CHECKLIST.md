@@ -4,6 +4,7 @@
 - [ ] Icon visible by eye on both displays, idle, app-open and working; then with High-contrast icon on.
 - [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude and grok installed.
 - [ ] Codex CLI (installed) — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
+- [ ] Open the menu while Codex works; the Working timer ticks every second.
 - [ ] Confirm “1 needs you”, the correct project and session first, and a single sound and notification through repeated refreshes.
 - [ ] Click the waiting row, record which session opens and whether its original terminal gains focus, then resolve the prompt and start a second wait.
 - [ ] Run a long quiet command in a scratch session and record whether the five-minute freshness limit clears it before completion.
