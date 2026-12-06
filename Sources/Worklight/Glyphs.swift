@@ -107,7 +107,7 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
     }
     let size = key.highContrast ? NSSize(width: 22, height: 16) : NSSize(width: glyphSide, height: glyphSide)
     let image = NSImage(size: size)
-    image.isTemplate = !key.highContrast && key.rendering == .template
+    image.isTemplate = key.highContrast || key.rendering == .template
     let glyph = provider == nil ? Glyph(key.agent) : nil
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
     let color = key.highContrast ? NSColor.black : key.rendering.color?.appKitColor ?? .black
@@ -126,6 +126,11 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         cg.clear(bounds)
         cg.saveGState()
         if key.highContrast {
+            cg.setFillColor(NSColor.black.cgColor)
+            cg.addPath(CGPath(roundedRect: bounds, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            cg.fillPath()
+            cg.setBlendMode(.destinationOut)
+            cg.beginTransparencyLayer(auxiliaryInfo: nil)
             let glyphScale: CGFloat = 0.75
             cg.translateBy(x: (size.width - glyphSide * glyphScale) / 2,
                            y: (size.height - glyphSide * glyphScale) / 2)
@@ -140,13 +145,8 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         } else {
             glyph?.draw(in: ink)
         }
+        if key.highContrast { cg.endTransparencyLayer() }
         cg.restoreGState()
-        if key.highContrast {
-            cg.setBlendMode(.destinationOver)
-            cg.setFillColor(NSColor.white.cgColor)
-            cg.addPath(CGPath(roundedRect: bounds, cornerWidth: 4, cornerHeight: 4, transform: nil))
-            cg.fillPath()
-        }
         NSGraphicsContext.restoreGraphicsState()
         bitmap.size = size
         image.addRepresentation(bitmap)

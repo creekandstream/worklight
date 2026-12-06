@@ -18,7 +18,8 @@ struct Checks {
         try check(m.display(at: 0).title.isEmpty, "quiet idle")
         let mediumGray: (CGFloat, CGFloat, CGFloat, CGFloat) = (0.48, 0.48, 0.48, 1)
         try check(menuBarTint(for: m.display(at: 0).state, customColor: nil) == .template, "idle uses template tint")
-        for state in [State.working, .waiting, .done, .open] {
+        try check(menuBarTint(for: .open, customColor: mediumGray) == .template, "Available ignores custom menu bar tint")
+        for state in [State.working, .waiting, .done] {
             try check(menuBarTint(for: state, customColor: nil) == .system, "active state uses the dynamic default")
             try check(menuBarTint(for: state, customColor: mediumGray) == .custom, "custom tint contrasts with both bars")
             try check(menuBarTint(for: state, customColor: (0.02, 0.02, 0.02, 1)) == .template, "near-black tint fails on a dark bar")
@@ -115,7 +116,7 @@ struct Checks {
         let green = StatusRGBA(red: 0.19, green: 0.82, blue: 0.35, alpha: 1)
         let black = StatusRGBA(red: 0, green: 0, blue: 0, alpha: 1)
         let translucent = StatusRGBA(red: 0, green: 0.48, blue: 1, alpha: 0.2)
-        for state in [State.working, .waiting, .done, .open] {
+        for state in [State.working, .waiting, .done] {
             try check(statusGlyphRendering(for: state, resolvedColor: blue, onDarkBar: true) == .colored(blue),
                       "active states draw in the passing color")
             for color in [black, translucent, nil] {
@@ -125,10 +126,8 @@ struct Checks {
         }
         try check(statusGlyphRendering(for: nil, resolvedColor: green, onDarkBar: true) == .template,
                   "idle uses the template even with a passing color")
-        try check(statusGlyphRendering(for: .open, resolvedColor: green, onDarkBar: true) == .colored(green),
-                  "Available renders green on a dark bar")
-        try check(statusGlyphRendering(for: .open, resolvedColor: green, onDarkBar: true, highContrast: true) == .template,
-                  "Available uses the template in high contrast")
+        try check(statusGlyphRendering(for: .open, resolvedColor: green, onDarkBar: true) == .template,
+                  "Available uses the template even with a passing color")
         try check(statusGlyphRendering(for: .working, resolvedColor: black, onDarkBar: false) == .colored(black),
                   "contrast uses the current bar appearance")
         try check(statusGlyphRendering(for: .working, resolvedColor: blue, onDarkBar: true, highContrast: true) == .template,

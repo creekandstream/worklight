@@ -2,7 +2,8 @@
 
 - [ ] From the repository root in a logged-in session, run `open out/Worklight.app`, allow notifications, and confirm the menu bar light appears.
 - [ ] Icon visible by eye on each display, idle, Available and Working; then with High-contrast icon on.
-- [ ] Icon stays visible by eye through idle, Available, Working (red), Done (blue), Needs you (orange).
+- [ ] Confirm the menu bar icon is monochrome in idle and Available, and colored for Working (red), Done (blue), and Needs you (orange). Available rows still have green dots with the default colors.
+- [ ] In Options, confirm the version footer and choose Check for Updates. Verify the result appears and, when an update is available, Open Release Page opens the GitHub release in the default browser.
 - [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude and grok installed.
 - [ ] Codex CLI — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
 - [ ] Open the menu while Codex works; the Working timer ticks every second.

@@ -41,13 +41,16 @@ import Foundation
 do {
     try checkStateColors(); print("PASS state palette and saved-color migration")
     try checkSoundSelection(); print("PASS sound selection plays immediately and passive settings are silent")
+    try checkDoneSoundDefault(); print("PASS registered Funk default preserves a saved Done sound")
+    try checkLatestRelease(); print("PASS latest-release fixtures and numeric version comparison")
     try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
     try Checks.adapters(); print("PASS evidence and fallback for six adapters")
     try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
 } catch { print("FAIL unit checks: \(error)"); exit(1) }
 SWIFT
     swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 2 -I "$dir" -L "$dir" -lWorklightCore \
-        Sources/Worklight/Options.swift Tests/WorklightCoreTests/{Checks,StateColors,SoundSelection}.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
+        Sources/Worklight/{Glyphs,Options,UpdateCheck}.swift \
+        Tests/WorklightCoreTests/{Checks,ReleaseChecks,StateColors,SoundSelection}.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
 }
 simulate() {
     "$bin" --simulate Fixtures/approval.json >.build/approval-result.json || return 1
@@ -68,12 +71,39 @@ print('1 needs you | first: codex resume first | second: working | 1 alert | 6 a
 PY
 }
 network() {
-    # Scan product and helper code, including this checklist. Keep literals split here.
-    local pattern='URLSes''sion|NWCon''nection|CFNet''work|\bcu''rl\b|\bwg''et\b|https?''://'
-    local result
-    /usr/bin/grep -ERl "$pattern" Sources scripts tools Package.swift
+    # Allow only the specific update request lines, in their original source file.
+    local pattern='URLSes''sion|NSURLCon''nection|NWCon''nection|CFNet''work|\bcu''rl\b|\bwg''et\b|https?''://'
+    local result matches update='Sources/Worklight/UpdateCheck.swift:'
+    matches=$(/usr/bin/grep -ERH "$pattern" --exclude='.env' --exclude='*.pem' --exclude='*.key' \
+        --exclude='token.json' --exclude='tokens.json' Sources scripts tools Package.swift)
     result=$?
-    [[ $result == 1 ]]
+    [[ $result == 0 || $result == 1 ]] || return 1
+    /usr/bin/grep -Fxv \
+        -e "${update}"'final class UpdateCheck: NSObject, URLSes''sionTaskDelegate {' \
+        -e "${update}"'        let url = URL(string: "https:''//api.github.com/repos/creekandstream/worklight/releases/latest")!' \
+        -e "${update}"'        let configuration = URLSes''sionConfiguration.ephemeral' \
+        -e "${update}"'        let session = URLSes''sion(configuration: configuration, delegate: self, delegateQueue: nil)' \
+        -e "${update}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' <<< "$matches"
+    result=$?
+    [[ $result == 1 || -z $matches ]]
+}
+playback_only() {
+    local pattern='NSSound|AVAudioEngine|AVCapture|inputNode|AVFoundation' result
+    /usr/bin/grep -ERl --include='*.swift' "$pattern" Sources
+    result=$?
+    [[ $result == 1 ]] || return 1
+    /usr/bin/strings -a "$bin" > .build/audio-references.txt &&
+        /usr/bin/nm -u "$bin" >> .build/audio-references.txt &&
+        /usr/bin/otool -L "$bin" >> .build/audio-references.txt || return 1
+    /usr/bin/grep -Eo "$pattern" .build/audio-references.txt
+    result=$?
+    [[ $result == 1 ]] && /usr/bin/grep -Fq 'AudioServicesPlaySystemSound' .build/audio-references.txt &&
+        /usr/bin/grep -Fq 'AudioServicesCreateSystemSoundID' .build/audio-references.txt &&
+        /usr/bin/grep -Fq 'AudioToolbox.framework' .build/audio-references.txt || return 1
+    local info="$app/Contents/Info.plist"
+    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == 1.1 ]] &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 2 ]] &&
+        ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
 }
 public_remote() {
     local remotes urls url
@@ -115,6 +145,7 @@ else
     skip 'swift build -c release (SwiftPM needs the Xcode platform path; Command Line Tools only; covered by the swiftc bundle build)'
 fi
 check 'ad-hoc bundle, LSUIElement, x86_64 and build time' bundle
+check 'playback-only source, binary, and version metadata' playback_only
 bundled_app_icon() {
     cmp Resources/AppIcon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" &&
         [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist") == AppIcon ]] || return 1
@@ -190,7 +221,7 @@ no_mark_export() {
     [[ $result == 1 ]]
 }
 check 'removed mark export flag' no_mark_export
-check 'offline source scan' network
+check 'offline source scan with the on-demand release request allowed' network
 no_status_button_tint() {
     local result
     /usr/bin/grep -Frl 'contentTintColor' Sources/

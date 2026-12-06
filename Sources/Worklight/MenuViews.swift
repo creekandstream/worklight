@@ -221,9 +221,10 @@ private func writeMenuBarStates(in directory: URL) throws {
             let rgba = StatusRGBA(red: color.redComponent, green: color.greenComponent,
                                   blue: color.blueComponent, alpha: color.alphaComponent)
             let rendering = statusGlyphRendering(for: state, resolvedColor: rgba, onDarkBar: true)
-            guard case .colored = rendering else { continue }
+            // Draw template marks in white on the sheet's simulated dark menu bar.
+            let preview = rendering.color ?? StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1)
             let label = state == .waiting ? "Needs you" : state.label
-            icons.append((label, renderGlyph(GlyphKey(agent: .codex, rendering: rendering))))
+            icons.append((label, renderGlyph(GlyphKey(agent: .codex, rendering: .colored(preview)))))
         }
     }
     guard icons.count == Settings.palette.count else { throw MenuSheetError.bitmap }

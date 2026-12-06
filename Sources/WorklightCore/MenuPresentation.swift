@@ -5,7 +5,7 @@ public enum MenuBarTint {
 }
 
 public func menuBarTint(for state: State?, customColor: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat)?) -> MenuBarTint {
-    guard state != nil else { return .template }
+    guard state != nil, state != .open else { return .template }
     guard let color = customColor else { return .system }
 
     func linear(_ channel: CGFloat) -> CGFloat {

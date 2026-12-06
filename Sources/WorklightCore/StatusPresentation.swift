@@ -48,7 +48,7 @@ public enum GlyphRendering: Hashable {
 
 public func statusGlyphRendering(for state: State?, resolvedColor: StatusRGBA?, onDarkBar: Bool,
                                  highContrast: Bool = false) -> GlyphRendering {
-    guard !highContrast, state != nil, let color = resolvedColor,
+    guard !highContrast, state != nil, state != .open, let color = resolvedColor,
           color.contrasts(with: CGFloat(onDarkBar ? 30 : 230) / 255) else { return .template }
     return .colored(color)
 }

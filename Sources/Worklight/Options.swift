@@ -1,6 +1,46 @@
 import AppKit
+import AudioToolbox
 import ServiceManagement
 import WorklightCore
+
+private final class SystemSoundPlayer {
+    private var ids: [String: SystemSoundID] = [:]
+
+    deinit {
+        for id in ids.values { AudioServicesDisposeSystemSoundID(id) }
+    }
+
+    func play(_ name: String) {
+        if let id = ids[name] {
+            AudioServicesPlaySystemSound(id)
+            return
+        }
+        guard let url = soundURL(named: name) else { return }
+        var id: SystemSoundID = 0
+        guard AudioServicesCreateSystemSoundID(url as CFURL, &id) == kAudioServicesNoError else { return }
+        ids[name] = id
+        AudioServicesPlaySystemSound(id)
+    }
+
+    private func soundURL(named name: String) -> URL? {
+        let files = FileManager.default
+        let names = [name] + ["aiff", "aif", "caf", "wav"].map { "\(name).\($0)" }
+        for name in names {
+            if let url = Bundle.main.url(forResource: name, withExtension: nil) { return url }
+        }
+        let domains: [FileManager.SearchPathDomainMask] = [.userDomainMask, .localDomainMask, .networkDomainMask, .systemDomainMask]
+        for domain in domains {
+            for library in files.urls(for: .libraryDirectory, in: domain) {
+                let sounds = library.appendingPathComponent("Sounds", isDirectory: true)
+                for name in names {
+                    let url = sounds.appendingPathComponent(name, isDirectory: false)
+                    if files.isReadableFile(atPath: url.path) { return url }
+                }
+            }
+        }
+        return nil
+    }
+}
 
 final class Settings: NSObject {
     let defaults: UserDefaults
@@ -9,14 +49,13 @@ final class Settings: NSObject {
     static let palette: [(State, NSColor)] = [(.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)]
     var changed: (() -> Void)?
     private var editingColor: State?
-    init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = { name in
-        NSSound(named: NSSound.Name(name))?.play()
-    }) {
+    private let updates = UpdateCheck()
+    init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = SystemSoundPlayer().play) {
         self.defaults = defaults
         self.soundPlayer = soundPlayer
         super.init()
         defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
-                                     "doneSound": "None", "recent": 10, "start": 1320, "end": 420])
+                                     "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420])
         migrateColors()
     }
     private func migrateColors() {
@@ -108,8 +147,8 @@ final class Settings: NSObject {
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         m.addItem(login)
         if !supportURL.isEmpty { m.addItem(item("Support Worklight", #selector(support))) }
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
-        m.addItem(withTitle: "Worklight \(version)", action: nil, keyEquivalent: "")
+        m.addItem(item("Check for Updates", #selector(checkForUpdates)))
+        m.addItem(withTitle: "Worklight \(updates.version)", action: nil, keyEquivalent: "")
         m.addItem(withTitle: "Quit Worklight", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
@@ -131,6 +170,7 @@ final class Settings: NSObject {
     func playSound(_ name: String) {
         if name != "None" { soundPlayer(name) }
     }
+    @objc private func checkForUpdates() { updates.check() }
     @objc private func pickColor(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String, let state = State(rawValue: name),
               let color = customColor(state) ?? Self.defaultColor(state) else { return }

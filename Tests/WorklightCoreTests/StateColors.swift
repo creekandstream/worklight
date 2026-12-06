@@ -33,19 +33,37 @@ func checkStateColors() throws {
         }
         defaults.removeObject(forKey: "color.done")
         let expected: [(State, NSColor)] = [
-            (.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)
+            (.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue)
         ]
         for (state, color) in expected {
             guard settings.rowTint(for: state) == color, settings.statusTint(for: state) == color else {
                 throw CheckError.failed("the row and menu bar share the \(state.label) default", #line)
             }
+            let rgb = try components(color)
+            let rgba = StatusRGBA(red: rgb[0], green: rgb[1], blue: rgb[2], alpha: rgb[3])
+            let rendering = statusGlyphRendering(for: state, resolvedColor: rgba, onDarkBar: true)
+            guard rendering == .colored(rgba), !renderGlyph(GlyphKey(agent: .codex, rendering: rendering)).isTemplate else {
+                throw CheckError.failed("\(state.label) renders a colored image", #line)
+            }
         }
 
-        let green = try components(settings.rowTint(for: .open))
-        let rgba = StatusRGBA(red: green[0], green: green[1], blue: green[2], alpha: green[3])
-        guard statusGlyphRendering(for: .open, resolvedColor: rgba, onDarkBar: true) == .colored(rgba),
-              statusGlyphRendering(for: .open, resolvedColor: rgba, onDarkBar: true, highContrast: true) == .template else {
-            throw CheckError.failed("Available renders in green with a high-contrast fallback", #line)
+        guard settings.rowTint(for: .open) == .systemGreen else {
+            throw CheckError.failed("Available row defaults to green", #line)
+        }
+        defaults.set(custom, forKey: "color.app-open")
+        let available = try components(settings.rowTint(for: .open))
+        guard available == custom, settings.statusTint(for: .open) == nil, settings.statusTint(for: nil) == nil else {
+            throw CheckError.failed("custom Available colors apply only to rows", #line)
+        }
+        for state: State? in [nil, .open] {
+            let rendering = statusGlyphRendering(for: state, resolvedColor: nil, onDarkBar: true)
+            let agent: Agent? = state == .open ? .codex : nil
+            guard rendering == .template, renderGlyph(GlyphKey(agent: agent, rendering: rendering)).isTemplate else {
+                throw CheckError.failed("idle and Available render template images", #line)
+            }
+        }
+        guard renderGlyph(GlyphKey(agent: .codex, highContrast: true)).isTemplate else {
+            throw CheckError.failed("high contrast renders a template badge", #line)
         }
 
         defaults.set(oldWorking, forKey: "color.working")

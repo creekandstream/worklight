@@ -22,7 +22,7 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 </p>
 
 <p align="center">
-  <img src="docs/images/menubar-states-2x.png" alt="Worklight states: Working (red), Needs you (orange), Done (blue), Available (green)" width="320">
+  <img src="docs/images/menubar-states-2x.png" alt="Worklight menu bar states: Working (red), Needs you (orange), Done (blue), Available (monochrome)" width="320">
 </p>
 
 ## Features
@@ -80,13 +80,13 @@ After removing, restart the affected clients.
 
 Worklight reads local agent lifecycle events, project folder names (basenames only), and usage counters. It checks which apps are running to show availability. Optional hooks keep a limited history of event receipts on your Mac. Receipts never include prompts, replies, tool arguments, or credentials.
 
-Worklight runs entirely on your Mac. It makes no network calls and sends no telemetry.
+Worklight detects activity on your Mac and sends no telemetry. Choosing **Options → Check for Updates** makes one request to GitHub’s releases API.
 
 ## FAQ
 
 **What do the macOS menu bar colors mean?**
 
-Red means Working, orange means Needs you, blue means Done, and green means Available. When no agent app is open and no session state is showing, the light uses the standard, uncolored system appearance.
+Red means Working, orange means Needs you, and blue means Done. The menu bar light uses the system’s monochrome appearance when idle or Available. Inside the menu, Available provider and session rows have a green dot by default.
 
 **Does Worklight support Codex, Claude Code, and Grok?**
 
