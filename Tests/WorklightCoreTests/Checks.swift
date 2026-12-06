@@ -58,6 +58,7 @@ struct Checks {
         try check(apply(.completed, 24) == nil && apply(.approval, 25, id: "three") == nil, "mute")
         m.expire(at: 326)
         try check(m.display(at: 326).rows.allSatisfy { $0.state == .done }, "expired wait clears silently")
+        try check(m.display(at: 326).title == "2 done", "recently done count")
         m.options.recent = 60
         try check(m.display(at: 326).rows.isEmpty, "configurable recent")
         var replay = Model()
@@ -148,31 +149,33 @@ struct Checks {
                   "color and appearance each change the cache key")
 
         let idle = StatusButtonValues(image: GlyphKey(agent: nil), title: "")
-        let running = StatusButtonValues(image: runningKey, title: "1 running")
-        let available = StatusButtonValues(image: otherColor, title: "", state: .open)
-        try check(available.accessibilityLabel == "Worklight, Available", "the Available glyph has a state label")
-        let needsYou = StatusButtonValues(image: otherColor, title: "1 needs you")
-        for values in [running, needsYou] {
-            try check(values.titleColor == values.image.rendering.color && values.titleColor != nil,
-                      "the status title uses the glyph color")
-        }
-        let animated = StatusButtonValues(image: next, title: "1 running")
-        let highContrast = StatusButtonValues(image: fallback, title: "1 running")
-        let twoRunning = StatusButtonValues(image: next, title: "2 running")
-        let recolored = StatusButtonValues(image: otherColor, title: animated.title)
-        let appearanceChanged = StatusButtonValues(image: otherAppearance, title: animated.title)
-        try check(idle.changes(from: nil) == [.image, .title, .imagePosition, .accessibilityLabel],
-                  "first application initializes all fields")
-        try check(running.changes(from: running).isEmpty && idle.changes(from: idle).isEmpty,
-                  "unchanged status needs no assignments")
-        try check(running.changes(from: idle) == [.image, .title, .imagePosition, .accessibilityLabel],
-                  "an idle-to-running change updates each affected field")
+        let available = StatusButtonValues(image: first, title: "")
+        let running = StatusButtonValues(image: first, title: "1 running", pillColor: blue)
+        let animated = StatusButtonValues(image: next, title: running.title, pillColor: blue)
+        let recolored = StatusButtonValues(image: next, title: running.title, pillColor: green)
+        let twoRunning = StatusButtonValues(image: next, title: "2 running", pillColor: blue)
+        try check(idle.accessibilityLabel == "Worklight" && available.accessibilityLabel == "Worklight",
+                  "empty activity uses the Worklight label")
+        try check(idle.changes(from: nil) == [.image, .accessibilityLabel], "first application initializes both fields")
+        try check(running.changes(from: running).isEmpty, "unchanged status needs no assignments")
+        try check(running.changes(from: idle) == [.image, .accessibilityLabel], "activity updates the image and label")
         try check(animated.changes(from: running) == [.image], "an animation frame updates only the image")
-        try check(highContrast.changes(from: animated) == [.image, .title], "high contrast changes the image and title style")
-        try check(recolored.changes(from: animated) == [.image, .title], "a color change redraws the image and the title")
-        try check(appearanceChanged.changes(from: animated) == [.image], "the image redraws after an appearance change")
-        try check(twoRunning.changes(from: animated) == [.title, .accessibilityLabel],
-                  "a title change preserves the position when the title stays visible")
+        try check(recolored.changes(from: animated) == [.image], "a new pill color redraws the image")
+        try check(twoRunning.changes(from: animated) == [.image, .accessibilityLabel],
+                  "a count change redraws the pill and updates the label")
+    }
+
+    static func loginItem() throws {
+        let cases: [(LoginItemStatus, LoginItemAction, LoginItemAction, LoginItemAction)] = [
+            (.enabled, .migrate(true), .none, .unregister),
+            (.requiresApproval, .migrate(false), .register, .unregister),
+            (.inactive, .migrate(false), .register, .none)
+        ]
+        for (status, unset, enabled, disabled) in cases {
+            try check(reconcileLoginItem(savedChoice: nil, status: status) == unset, "migrate an unset choice")
+            try check(reconcileLoginItem(savedChoice: true, status: status) == enabled, "restore a saved on choice")
+            try check(reconcileLoginItem(savedChoice: false, status: status) == disabled, "honor a saved off choice")
+        }
     }
 
     static func adapters() throws {

@@ -43,6 +43,7 @@ do {
     try checkSoundSelection(); print("PASS sound selection plays immediately and passive settings are silent")
     try checkDoneSoundDefault(); print("PASS registered Funk default preserves a saved Done sound")
     try checkLatestRelease(); print("PASS latest-release fixtures and numeric version comparison")
+    try Checks.loginItem(); print("PASS login item migration and reconciliation")
     try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
     try Checks.adapters(); print("PASS evidence and fallback for six adapters")
     try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
@@ -200,7 +201,7 @@ check 'padded glyphs and 1x/2x PNG sheet with idle and provider marks' glyph_she
 menu_sheets() {
     local file log=.build/menu-sheet.stderr
     local -a sheets
-    sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png)
+    sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png .build/pill-{running,needs-you,done}-{blue,black,light}.png)
     rm -f "${sheets[@]}" || return 1
     if ! WORKLIGHT_DEBUG=1 "$bin" --menu-sheet .build 2>"$log" ||
         /usr/bin/grep -Fq 'using drawn' "$log"; then
@@ -213,7 +214,7 @@ menu_sheets() {
         echo "$file ($(stat -f %z "$file") bytes)"
     done
 }
-check 'menu width at most 320 pt and light/dark menu PNGs at 1x/2x' menu_sheets
+check 'menu width at most 320 pt, light/dark menu PNGs, and nine status pill renders' menu_sheets
 no_mark_export() {
     local result
     /usr/bin/grep -Frl -- '--export-mark' Sources/Worklight/

@@ -23,11 +23,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        status?.button?.imagePosition = .imageOnly
         logStatus("created status item")
         menu.delegate = self
         status?.menu = menu
         settings.changed = { [weak self] in self?.refresh() }
         if !demo && Bundle.main.bundleIdentifier != nil {
+            settings.reconcileLoginAtLaunch()
             center = UNUserNotificationCenter.current()
             center?.delegate = self
             center?.requestAuthorization(options: [.alert]) { _, _ in }
@@ -83,37 +85,26 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             }
             t.tolerance = 0.04; RunLoop.main.add(t, forMode: .common); animation = t
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
-        let highContrast = settings.defaults.bool(forKey: "highContrast")
-        // Refreshes also run on the monitor tick when there is no animation.
-        let appearance = button.effectiveAppearance
-        var rendering: GlyphRendering = .template
-        if !highContrast, let candidate = settings.statusTint(for: display.state) {
-            appearance.performAsCurrentDrawingAppearance {
-                guard let color = candidate.usingColorSpace(.sRGB) else { return }
-                let rgba = StatusRGBA(red: color.redComponent, green: color.greenComponent,
-                                      blue: color.blueComponent, alpha: color.alphaComponent)
-                let onDarkBar = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                rendering = statusGlyphRendering(for: display.state, resolvedColor: rgba, onDarkBar: onDarkBar)
+        let active = !display.title.isEmpty
+        let highContrast = !active && settings.defaults.bool(forKey: "highContrast")
+        let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast,
+                           rendering: active ? .colored(whiteStatusMark) : .template)
+        var pillColor: StatusRGBA?
+        if active, let tint = settings.statusTint(for: display.state) {
+            button.effectiveAppearance.performAsCurrentDrawingAppearance {
+                if let color = tint.usingColorSpace(.sRGB) {
+                    pillColor = StatusRGBA(red: color.redComponent, green: color.greenComponent,
+                                           blue: color.blueComponent, alpha: color.alphaComponent)
+                }
             }
         }
-        let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast,
-                           rendering: rendering, appearanceName: rendering == .template ? nil : appearance.name.rawValue)
-        let values = StatusButtonValues(image: key, title: display.title, state: display.state)
+        let values = StatusButtonValues(image: key, title: display.title, pillColor: pillColor)
         let changes = values.changes(from: appliedStatus)
         if changes.contains(.image) {
-            button.image = glyph(for: key)
+            let mark = glyph(for: key)
+            button.image = active ? renderStatusPill(mark: mark, title: values.title,
+                                                     color: pillColor?.appKitColor ?? .secondaryLabelColor) : mark
             logStatus("image key=(agent: \(key.agent?.rawValue ?? "idle"), frame: \(key.frame)), highContrast=\(key.highContrast)")
-        }
-        if changes.contains(.title) {
-            button.attributedTitle = NSAttributedString(string: values.title, attributes: [
-                .font: NSFont.menuBarFont(ofSize: 0),
-                .foregroundColor: values.titleColor?.appKitColor ?? NSColor.labelColor
-            ])
-            logStatus("title=\(String(reflecting: values.title))")
-        }
-        if changes.contains(.imagePosition) {
-            button.imagePosition = values.showsTitle ? .imageLeading : .imageOnly
-            logStatus("imagePosition=\(values.showsTitle ? "imageLeading" : "imageOnly")")
         }
         if changes.contains(.accessibilityLabel) {
             button.setAccessibilityLabel(values.accessibilityLabel)

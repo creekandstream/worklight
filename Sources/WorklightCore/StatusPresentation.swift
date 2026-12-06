@@ -78,35 +78,26 @@ public struct StatusButtonChanges: OptionSet {
     }
 
     public static let image = Self(rawValue: 1 << 0)
-    public static let title = Self(rawValue: 1 << 1)
-    public static let imagePosition = Self(rawValue: 1 << 2)
-    public static let accessibilityLabel = Self(rawValue: 1 << 3)
+    public static let accessibilityLabel = Self(rawValue: 1 << 1)
 }
 
 public struct StatusButtonValues {
     public let image: GlyphKey
     public let title: String
-    private let state: State?
-    public var titleColor: StatusRGBA? { image.rendering.color }
-    public var showsTitle: Bool { !title.isEmpty }
-    public var accessibilityLabel: String {
-        if showsTitle { return title }
-        return state == .open ? "Worklight, \(State.open.label)" : "Worklight"
-    }
+    public let pillColor: StatusRGBA?
+    public var accessibilityLabel: String { title.isEmpty ? "Worklight" : title }
 
-    public init(image: GlyphKey, title: String, state: State? = nil) {
+    public init(image: GlyphKey, title: String, pillColor: StatusRGBA? = nil) {
         self.image = image
         self.title = title
-        self.state = state
+        self.pillColor = pillColor
     }
 
     public func changes(from previous: Self?) -> StatusButtonChanges {
         var changes: StatusButtonChanges = []
-        if previous?.image != image { changes.insert(.image) }
-        if previous?.title != title || (showsTitle && previous?.titleColor != titleColor) {
-            changes.insert(.title)
+        if previous?.image != image || previous?.title != title || previous?.pillColor != pillColor {
+            changes.insert(.image)
         }
-        if previous?.showsTitle != showsTitle { changes.insert(.imagePosition) }
         if previous?.accessibilityLabel != accessibilityLabel { changes.insert(.accessibilityLabel) }
         return changes
     }

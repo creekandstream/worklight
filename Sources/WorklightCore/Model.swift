@@ -162,7 +162,11 @@ public struct Model {
         }
         let waiting = rows.filter { $0.state == .waiting }.count
         let running = rows.filter { $0.state == .working }.count
-        let title = waiting > 0 ? "\(waiting) needs you" : running > 0 ? "\(running) running" : ""
+        let done = rows.filter { $0.state == .done }.count
+        let title: String
+        if waiting > 0 { title = "\(waiting) needs you" }
+        else if running > 0 { title = "\(running) running" }
+        else { title = done > 0 ? "\(done) done" : "" }
         return Display(title: title, rows: rows)
     }
 }

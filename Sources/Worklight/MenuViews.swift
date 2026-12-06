@@ -290,6 +290,36 @@ private func writeMenuBarStates(in directory: URL) throws {
     }
 }
 
+private func writeStatusPillReviews(in directory: URL) throws {
+    let backgrounds: [(String, NSColor, NSAppearance.Name)] = [
+        ("blue", NSColor(srgbRed: 0.11, green: 0.22, blue: 0.72, alpha: 1), .darkAqua),
+        ("black", .black, .darkAqua),
+        ("light", NSColor(white: 0.92, alpha: 1), .aqua)
+    ]
+    let states: [(State, String, String)] = [
+        (.working, "running", "1 running"),
+        (.waiting, "needs-you", "1 needs you"),
+        (.done, "done", "1 done")
+    ]
+    let mark = renderGlyph(GlyphKey(agent: .codex, rendering: .colored(whiteStatusMark)))
+    let bounds = NSRect(x: 0, y: 0, width: 160, height: 24)
+    for (backgroundName, background, appearanceName) in backgrounds {
+        guard let appearance = NSAppearance(named: appearanceName) else { throw MenuSheetError.bitmap }
+        for (state, name, title) in states {
+            guard let tint = Settings.defaultColor(state) else { throw MenuSheetError.fixture }
+            let file = directory.appendingPathComponent("pill-\(name)-\(backgroundName).png")
+            try writeSheet(to: file, bounds: bounds, scale: 2, appearance: appearance) { _ in
+                background.setFill()
+                bounds.fill()
+                let pill = renderStatusPill(mark: mark, title: title, color: tint)
+                pill.draw(at: NSPoint(x: (bounds.width - pill.size.width) / 2,
+                                      y: (bounds.height - pill.size.height) / 2),
+                          from: .zero, operation: .sourceOver, fraction: 1)
+            }
+        }
+    }
+}
+
 func writeMenuSheets(in directory: URL) throws {
     let calendar = Calendar.current
     guard let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 20)),
@@ -385,5 +415,6 @@ func writeMenuSheets(in directory: URL) throws {
         views.forEach { $0.removeFromSuperview() }
     }
     try writeMenuBarStates(in: directory)
+    try writeStatusPillReviews(in: directory)
     print("Menu width \(Int(width)) pt (maximum 320 pt)")
 }

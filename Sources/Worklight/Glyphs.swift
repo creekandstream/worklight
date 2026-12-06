@@ -100,6 +100,37 @@ extension StatusRGBA {
     var appKitColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
 }
 
+let whiteStatusMark = StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1)
+
+func renderStatusPill(mark: NSImage, title: String, color: NSColor) -> NSImage {
+    let text = NSAttributedString(string: title, attributes: [
+        .font: NSFont.menuBarFont(ofSize: 0),
+        .foregroundColor: NSColor.white
+    ])
+    let textSize = text.size()
+    let leftPadding: CGFloat = 4
+    let rightPadding: CGFloat = 7
+    let gap: CGFloat = 3
+    let markSide: CGFloat = 16
+    let textX = leftPadding + markSide + gap
+    let width = ceil(textX + textSize.width + rightPadding)
+    let size = NSSize(width: width, height: 18)
+    return NSImage(size: size, flipped: false) { bounds in
+        let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: 9, yRadius: 9)
+        color.setFill()
+        pill.fill()
+        NSColor.black.withAlphaComponent(0.28).setStroke()
+        pill.lineWidth = 0.5
+        pill.stroke()
+        mark.draw(in: NSRect(x: bounds.minX + leftPadding, y: bounds.midY - markSide / 2,
+                             width: markSide, height: markSide),
+                  from: .zero, operation: .sourceOver, fraction: 1)
+        text.draw(at: NSPoint(x: bounds.minX + textX,
+                              y: bounds.midY - textSize.height / 2))
+        return true
+    }
+}
+
 func renderGlyph(_ key: GlyphKey) -> NSImage {
     let provider = key.agent.flatMap { providerGlyphs[$0] }
     if let provider = provider, !key.highContrast, key.rendering == .template, key.frame == 0 {

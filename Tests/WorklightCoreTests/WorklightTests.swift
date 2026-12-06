@@ -5,6 +5,7 @@ final class WorklightTests: XCTestCase {
     func testSoundSelection() throws { try checkSoundSelection() }
     func testDoneSoundDefault() throws { try checkDoneSoundDefault() }
     func testLatestRelease() throws { try checkLatestRelease() }
+    func testLoginItem() throws { try Checks.loginItem() }
     func testModel() throws { try Checks.model() }
     func testAdapters() throws { try Checks.adapters() }
     func testDisk() throws { try Checks.disk() }

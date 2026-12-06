@@ -43,6 +43,7 @@ private final class SystemSoundPlayer {
 }
 
 final class Settings: NSObject {
+    private static let loginKey = "startAtLogin"
     let defaults: UserDefaults
     private let soundPlayer: (String) -> Void
     let supportURL = ""
@@ -94,13 +95,8 @@ final class Settings: NSObject {
         customColor(state) ?? Self.defaultColor(state) ?? .secondaryLabelColor
     }
     func statusTint(for state: State?) -> NSColor? {
-        let custom = state.flatMap { customColor($0) }
-        let components = custom.map { ($0.redComponent, $0.greenComponent, $0.blueComponent, $0.alphaComponent) }
-        switch menuBarTint(for: state, customColor: components) {
-        case .template: return nil
-        case .system: return Self.defaultColor(state)
-        case .custom: return custom
-        }
+        guard let state = state, state != .open else { return nil }
+        return rowTint(for: state)
     }
     private func item(_ title: String, _ action: Selector, data: Any? = nil) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
@@ -144,7 +140,7 @@ final class Settings: NSObject {
         m.addItem(withTitle: "Colors", action: nil, keyEquivalent: "").submenu = colors
         m.addItem(.separator())
         let login = item("Start at login", #selector(toggleLogin))
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        login.state = defaults.bool(forKey: Self.loginKey) ? .on : .off
         m.addItem(login)
         if !supportURL.isEmpty { m.addItem(item("Support Worklight", #selector(support))) }
         m.addItem(item("Check for Updates", #selector(checkForUpdates)))
@@ -188,11 +184,40 @@ final class Settings: NSObject {
         changed?()
     }
     @objc private func support() { if let url = URL(string: supportURL), !supportURL.isEmpty { NSWorkspace.shared.open(url) } }
+    func reconcileLoginAtLaunch() {
+        // Read before registering the fallback so a missing preference can be migrated.
+        let savedChoice = defaults.object(forKey: Self.loginKey) as? Bool
+        defaults.register(defaults: [Self.loginKey: false])
+        let service = SMAppService.mainApp
+        let status: LoginItemStatus
+        switch service.status {
+        case .enabled: status = .enabled
+        case .requiresApproval: status = .requiresApproval
+        default: status = .inactive
+        }
+        do {
+            switch reconcileLoginItem(savedChoice: savedChoice, status: status) {
+            case .migrate(let enabled): defaults.set(enabled, forKey: Self.loginKey)
+            case .register: try service.register()
+            case .unregister: try service.unregister()
+            case .none: break
+            }
+        } catch {
+            NSLog("Worklight could not reconcile Start at Login: %@", error.localizedDescription)
+        }
+    }
+
     @objc private func toggleLogin() {
+        let enabled = !defaults.bool(forKey: Self.loginKey)
+        defaults.set(enabled, forKey: Self.loginKey)
         do {
             let service = SMAppService.mainApp
-            if service.status == .enabled { try service.unregister() } else { try service.register() }
-            if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            if enabled {
+                try service.register()
+                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+            } else {
+                try service.unregister()
+            }
         } catch {
             NSAlert(error: error).runModal()
         }
