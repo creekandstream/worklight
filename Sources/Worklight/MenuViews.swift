@@ -49,6 +49,12 @@ final class SessionMenuView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            drawRow()
+        }
+    }
+
+    private func drawRow() {
         let selected = enclosingMenuItem?.isHighlighted == true
         let primary = selected ? NSColor.selectedMenuItemTextColor : .labelColor
         let secondary = selected ? primary : NSColor.secondaryLabelColor
@@ -146,6 +152,12 @@ final class UsageMenuView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            drawRow()
+        }
+    }
+
+    private func drawRow() {
         let font = NSFont.systemFont(ofSize: 11)
         let secondary = NSColor.secondaryLabelColor
         let right = bounds.width - inset
@@ -159,7 +171,7 @@ final class UsageMenuView: NSView {
             if let remaining = window.remaining {
                 let bar = NSRect(x: inset + 58, y: y + 5, width: 76, height: 7)
                 let track = NSBezierPath(roundedRect: bar, xRadius: 3.5, yRadius: 3.5)
-                NSColor.separatorColor.setFill()
+                NSColor.tertiaryLabelColor.setFill()
                 track.fill()
                 if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
                     secondary.setStroke()
@@ -180,19 +192,21 @@ final class UsageMenuView: NSView {
 }
 
 private enum MenuSheetError: LocalizedError {
-    case width(CGFloat), fixture, bitmap
+    case width(CGFloat), fixture, bitmap, visibility(String, NSAppearance.Name)
 
     var errorDescription: String? {
         switch self {
         case .width(let width): return "Menu width \(width) pt is outside the 1–320 pt range"
         case .fixture: return "Could not prepare the menu fixture"
         case .bitmap: return "Could not render the menu PNG"
+        case .visibility(let element, let appearance):
+            return "\(element) lacks visible appearance-aware pixels in \(appearance.rawValue)"
         }
     }
 }
 
-private func writeSheet(to file: URL, bounds: NSRect, scale: Int, appearance: NSAppearance,
-                        draw: (CGContext) -> Void) throws {
+private func renderBitmap(bounds: NSRect, scale: Int, appearance: NSAppearance,
+                          draw: (CGContext) -> Void) throws -> NSBitmapImageRep {
     guard let bitmap = NSBitmapImageRep(
         bitmapDataPlanes: nil, pixelsWide: Int(bounds.width) * scale, pixelsHigh: Int(bounds.height) * scale,
         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -208,8 +222,37 @@ private func writeSheet(to file: URL, bounds: NSRect, scale: Int, appearance: NS
     }
     NSGraphicsContext.restoreGraphicsState()
     bitmap.size = bounds.size
+    return bitmap
+}
+
+private func writeSheet(to file: URL, bounds: NSRect, scale: Int, appearance: NSAppearance,
+                        draw: (CGContext) -> Void) throws {
+    let bitmap = try renderBitmap(bounds: bounds, scale: scale, appearance: appearance, draw: draw)
     guard let png = bitmap.representation(using: .png, properties: [:]) else { throw MenuSheetError.bitmap }
     try png.write(to: file, options: .atomic)
+}
+
+// Draw the live view on clear pixels with the opposite ambient appearance.
+private func verifyRow(_ view: NSView, dark: Bool, ambient: NSAppearance,
+                       regions: [(String, NSRect, CGFloat)]) throws {
+    let scale = 2
+    let bitmap = try renderBitmap(bounds: view.bounds, scale: scale, appearance: ambient) { _ in
+        view.draw(view.bounds)
+    }
+    for (element, rect, minimumAlpha) in regions {
+        var visiblePixels = 0
+        for y in Int(rect.minY) * scale..<Int(rect.maxY) * scale {
+            for x in Int(rect.minX) * scale..<Int(rect.maxX) * scale {
+                guard let pixel = bitmap.colorAt(x: x, y: bitmap.pixelsHigh - y - 1),
+                      pixel.alphaComponent >= minimumAlpha else { continue }
+                let brightness = (pixel.redComponent + pixel.greenComponent + pixel.blueComponent) / 3
+                if dark ? brightness > 0.6 : brightness < 0.4 { visiblePixels += 1 }
+            }
+        }
+        guard visiblePixels >= 8 else {
+            throw MenuSheetError.visibility(element, view.effectiveAppearance.name)
+        }
+    }
 }
 
 private func writeMenuBarStates(in directory: URL) throws {
@@ -250,14 +293,12 @@ private func writeMenuBarStates(in directory: URL) throws {
 func writeMenuSheets(in directory: URL) throws {
     let calendar = Calendar.current
     guard let date = calendar.date(from: DateComponents(year: 2026, month: 12, day: 5, hour: 20)),
-          let hours = calendar.date(bySettingHour: 21, minute: 13, second: 0, of: date),
-          let week = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 3, minute: 17))
+          let hours = calendar.date(bySettingHour: 21, minute: 13, second: 0, of: date)
     else { throw MenuSheetError.fixture }
     let now = date.timeIntervalSince1970
     let limits = """
     {"type":"event_msg","payload":{"type":"token_count","rate_limits":{
-      "primary":{"used_percent":4,"window_minutes":300,"resets_at":\(hours.timeIntervalSince1970)},
-      "secondary":{"used_percent":30,"window_minutes":10080,"resets_at":\(week.timeIntervalSince1970)}
+      "primary":{"used_percent":35,"window_minutes":300,"resets_at":\(hours.timeIntervalSince1970)}
     }}}
     """
     let record = try JSONDecoder().decode(Record.self, from: Data(limits.utf8))
@@ -271,7 +312,8 @@ func writeMenuSheets(in directory: URL) throws {
         Signal(.bot, "app", "", .presence, now)
     ] { _ = model.apply(signal, now: now, notify: false) }
     // Render the live views directly without creating an NSMenu in a headless session.
-    let rows = model.display(at: now).rows.map { row -> SessionMenuView in
+    let fixtureRows = model.display(at: now).rows
+    let rows = fixtureRows.map { row -> SessionMenuView in
         let view = SessionMenuView(icon: renderGlyph(GlyphKey(agent: row.agent)))
         view.update(row, now: now, showTimer: true, dot: Settings.defaultColor(row.state) ?? .secondaryLabelColor)
         return view
@@ -287,11 +329,37 @@ func writeMenuSheets(in directory: URL) throws {
     let bounds = NSRect(x: 0, y: 0, width: width, height: height)
 
     for (name, appearanceName) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-        guard let appearance = NSAppearance(named: appearanceName) else { throw MenuSheetError.bitmap }
+        let dark = appearanceName == .darkAqua
+        guard let appearance = NSAppearance(named: appearanceName),
+              let ambient = NSAppearance(named: dark ? .aqua : .darkAqua),
+              let available = fixtureRows.firstIndex(where: { $0.state == .open }),
+              let timed = fixtureRows.firstIndex(where: { $0.state != .open })
+        else { throw MenuSheetError.fixture }
+        let container = NSView(frame: bounds)
+        container.appearance = appearance
+        views.forEach { container.addSubview($0) }
+        try verifyRow(rows[available], dark: dark, ambient: ambient, regions: [
+            ("session title", NSRect(x: 44, y: 23, width: 240, height: 16), 0.35),
+            ("Available", NSRect(x: 55, y: 6, width: 75, height: 15), 0.3)
+        ])
+        try verifyRow(rows[timed], dark: dark, ambient: ambient, regions: [
+            ("session timer", NSRect(x: 259, y: 23, width: 39, height: 16), 0.3)
+        ])
+        try verifyRow(usageView, dark: dark, ambient: ambient, regions: [
+            ("usage title", NSRect(x: 14, y: 42, width: 115, height: 17), 0.35),
+            ("updated", NSRect(x: 158, y: 42, width: 140, height: 17), 0.3),
+            ("5-hour", NSRect(x: 14, y: 23, width: 56, height: 17), 0.3),
+            ("Weekly", NSRect(x: 14, y: 5, width: 56, height: 17), 0.3),
+            ("resets", NSRect(x: 182, y: 23, width: 116, height: 17), 0.3),
+            ("Unavailable", NSRect(x: 182, y: 5, width: 116, height: 17), 0.3),
+            ("usage percentage", NSRect(x: 154, y: 23, width: 28, height: 17), 0.35),
+            ("usage track", NSRect(x: 126, y: 30, width: 18, height: 3), 0.15)
+        ])
+        print("Verified \(name) menu labels and usage track under the opposite ambient appearance")
         for scale in [1, 2] {
             let file = directory.appendingPathComponent("menu-\(name)-\(scale)x.png")
             try writeSheet(to: file, bounds: bounds, scale: scale, appearance: appearance) { cg in
-                NSColor.windowBackgroundColor.setFill()
+                NSColor.windowBackgroundColor.withAlphaComponent(0.92).setFill()
                 NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
                 var y = height - 6
                 func drawSeparator() {
@@ -314,6 +382,7 @@ func writeMenuSheets(in directory: URL) throws {
                 drawMenuText("›", in: options, font: .menuFont(ofSize: 0), color: .labelColor, alignment: .right)
             }
         }
+        views.forEach { $0.removeFromSuperview() }
     }
     try writeMenuBarStates(in: directory)
     print("Menu width \(Int(width)) pt (maximum 320 pt)")
