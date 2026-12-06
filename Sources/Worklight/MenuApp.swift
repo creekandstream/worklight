@@ -230,7 +230,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     private func deliver(_ alert: Alert) {
         let name = settings.defaults.string(forKey: alert.state == .waiting ? "needsSound" : "doneSound") ?? "None"
-        if name != "None" { NSSound(named: NSSound.Name(name))?.play() }
+        settings.playSound(name)
         guard alert.state == .waiting else { return }
         let content = UNMutableNotificationContent()
         content.title = "\(alert.agent.rawValue) needs you"; content.body = alert.project

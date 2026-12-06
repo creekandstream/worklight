@@ -1,8 +1,10 @@
-<p align="center"><img src="docs/images/banner.png" alt="Worklight: Know when your AI coding agents need you" width="100%"></p>
+<p align="center"><img src="docs/images/banner.png" alt="Worklight: Know when your AI agents are working, even in the background." width="100%"></p>
 
 <h1 align="center">Worklight</h1>
 
-<p align="center">Know when your AI coding agents need you</p>
+<p align="center">Know when your AI agents are working, even in the background.</p>
+
+A macOS menu bar light that shows when your AI coding agents are working, need you, or are done.
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>

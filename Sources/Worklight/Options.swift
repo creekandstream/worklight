@@ -4,12 +4,16 @@ import WorklightCore
 
 final class Settings: NSObject {
     let defaults: UserDefaults
+    private let soundPlayer: (String) -> Void
     let supportURL = ""
     static let palette: [(State, NSColor)] = [(.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)]
     var changed: (() -> Void)?
     private var editingColor: State?
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = { name in
+        NSSound(named: NSSound.Name(name))?.play()
+    }) {
         self.defaults = defaults
+        self.soundPlayer = soundPlayer
         super.init()
         defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "None", "recent": 10, "start": 1320, "end": 420])
@@ -68,10 +72,11 @@ final class Settings: NSObject {
         let i = item(name, #selector(flip), data: key)
         i.state = defaults.bool(forKey: key) ? .on : .off; menu.addItem(i)
     }
-    private func choices(_ menu: NSMenu, _ title: String, _ key: String, _ values: [(String, Any)]) {
+    private func choices(_ menu: NSMenu, _ title: String, _ key: String, _ values: [(String, Any)],
+                         action: Selector = #selector(selectValue)) {
         let sub = NSMenu()
         for (name, value) in values {
-            let i = item(name, #selector(selectValue), data: [key: value])
+            let i = item(name, action, data: [key: value])
             i.state = (defaults.object(forKey: key) as? NSObject)?.isEqual(value) == true ? .on : .off
             sub.addItem(i)
         }
@@ -86,8 +91,8 @@ final class Settings: NSObject {
         m.addItem(.separator())
         let files = (try? FileManager.default.contentsOfDirectory(atPath: "/System/Library/Sounds")) ?? []
         let sounds = ["None"] + files.filter { $0.hasSuffix(".aiff") }.sorted().map { String($0.dropLast(5)) }
-        choices(m, "Needs-you sound", "needsSound", sounds.map { ($0, $0) })
-        choices(m, "Done sound", "doneSound", sounds.map { ($0, $0) })
+        choices(m, "Needs-you sound", "needsSound", sounds.map { ($0, $0) }, action: #selector(selectSound))
+        choices(m, "Done sound", "doneSound", sounds.map { ($0, $0) }, action: #selector(selectSound))
         toggle(m, "Mute sounds and notifications", "mute")
         toggle(m, "Quiet hours", "quiet")
         let times: [(String, Any)] = stride(from: 0, to: 1440, by: 30).map { (String(format: "%02d:%02d", $0 / 60, $0 % 60), $0) }
@@ -115,6 +120,16 @@ final class Settings: NSObject {
     @objc private func selectValue(_ sender: NSMenuItem) {
         guard let pair = (sender.representedObject as? [String: Any])?.first else { return }
         defaults.set(pair.value, forKey: pair.key); changed?()
+    }
+    @objc private func selectSound(_ sender: NSMenuItem) {
+        guard let pair = (sender.representedObject as? [String: String])?.first,
+              defaults.string(forKey: pair.key) != pair.value else { return }
+        defaults.set(pair.value, forKey: pair.key)
+        playSound(pair.value)
+        changed?()
+    }
+    func playSound(_ name: String) {
+        if name != "None" { soundPlayer(name) }
     }
     @objc private func pickColor(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String, let state = State(rawValue: name),

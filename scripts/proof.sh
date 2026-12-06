@@ -40,13 +40,14 @@ clt_tests() {
 import Foundation
 do {
     try checkStateColors(); print("PASS state palette and saved-color migration")
+    try checkSoundSelection(); print("PASS sound selection plays immediately and passive settings are silent")
     try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
     try Checks.adapters(); print("PASS evidence and fallback for six adapters")
     try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
 } catch { print("FAIL unit checks: \(error)"); exit(1) }
 SWIFT
     swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 2 -I "$dir" -L "$dir" -lWorklightCore \
-        Sources/Worklight/Options.swift Tests/WorklightCoreTests/{Checks,StateColors}.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
+        Sources/Worklight/Options.swift Tests/WorklightCoreTests/{Checks,StateColors,SoundSelection}.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
 }
 simulate() {
     "$bin" --simulate Fixtures/approval.json >.build/approval-result.json || return 1
@@ -128,6 +129,13 @@ brand_assets() {
     done
 }
 check 'four brand logo PNG sizes' brand_assets
+readme_tagline() {
+    local result
+    /usr/bin/grep -Eq 'Know when your AI (coding )?agents need you' README.md
+    result=$?
+    [[ $result == 1 ]]
+}
+check 'README contains no retired tagline' readme_tagline
 provider_checksums() (
     cd Resources/ProviderIcons && shasum -a 256 -c SHA256SUMS
 )
