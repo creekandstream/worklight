@@ -45,6 +45,7 @@ do {
     try checkLatestRelease(); print("PASS latest-release fixtures and numeric version comparison")
     try Checks.loginItem(); print("PASS login item migration and reconciliation")
     try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
+    try Checks.processOwners(); print("PASS exited, reused, live, unknown and missing owners, and preserved Done rows")
     try Checks.statusPills(); print("PASS Done acknowledgement, split pill counts and provider mark order")
     try Checks.adapters(); print("PASS evidence and fallback for six adapters")
     try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
@@ -203,7 +204,7 @@ menu_sheets() {
     local file log=.build/menu-sheet.stderr
     local -a sheets
     sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png
-        .build/pill-{running,needs-you,done}-{blue,black,light}.png .build/idle-{dark,light}.png
+        .build/pill-{running,needs-you,done}-{blue,black,light}.png .build/idle-{dark,light}{,-zoom}.png
         .build/pill-{codex-grok-running,needs-you,done,claude-codex-grok}.png
         .build/split-{running-done,three,after-open}.png)
     rm -f "${sheets[@]}" || return 1
@@ -235,6 +236,52 @@ no_status_button_tint() {
 }
 check 'status button tint source scan' no_status_button_tint
 check 'temporary HOME hook lifecycle' /usr/bin/python3 -IB scripts/test-hooks.py
+session_exit() {
+    /usr/bin/python3 -IB - "$bin" <<'PY'
+import json
+import select
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, "scripts")
+from observe import process_info
+
+with tempfile.TemporaryDirectory(prefix="worklight-exit-") as home:
+    with subprocess.Popen(["/bin/sleep", "30"]) as agent:
+        try:
+            _, owner = process_info(agent.pid)
+            hooks = Path(home) / "Library/Caches/Worklight/hooks"
+            hooks.mkdir(parents=True)
+            (hooks / ("a" * 64 + ".json")).write_text(json.dumps([{
+                "id": "proof", "agent": "Claude Code", "event": "UserPromptSubmit",
+                "project": "fixture", "at": time.time(), "owner": owner,
+            }]))
+            with subprocess.Popen([sys.argv[1], "--headless-exit-proof", home],
+                                  stderr=subprocess.PIPE, bufsize=0) as app:
+                try:
+                    def expect(line, timeout):
+                        assert select.select([app.stderr], [], [], timeout)[0], f"Timed out waiting for {line!r}"
+                        assert app.stderr.readline() == line, f"Expected {line!r} from Worklight"
+
+                    expect(b"working\n", 5)
+                    start = time.monotonic()
+                    agent.kill()
+                    agent.wait(timeout=2)
+                    expect(b"gone\n", max(0, start + 2 - time.monotonic()))
+                    duration = time.monotonic() - start
+                    assert duration < 2
+                    print(f"Working row disappeared {duration:.3f} s after sleep was killed")
+                finally:
+                    app.terminate()
+        finally:
+            if agent.poll() is None:
+                agent.kill()
+PY
+}
+check 'working row disappears within 2 seconds of agent exit' session_exit
 check '60-second headless idle CPU below 2% and no status item' /usr/bin/python3 -IB scripts/idle.py "$bin"
 check 'product files and commit messages' hygiene
 check 'no git remote or public Worklight origin only' public_remote

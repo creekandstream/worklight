@@ -24,7 +24,7 @@ public enum State: String, Codable {
 }
 
 public enum Evidence {
-    case start, progress, pendingApproval, approval, resolved, completed, cancelled, ownerLost, presence, heartbeat
+    case start, progress, pendingApproval, approval, resolved, completed, cancelled, ownerObserved, presence, heartbeat
 }
 
 public struct Signal {
@@ -34,13 +34,16 @@ public struct Signal {
     public let event: Evidence
     public let at: Double
     public let desktop: Bool
-    public init(_ agent: Agent, _ id: String, _ project: String, _ event: Evidence, _ at: Double, desktop: Bool = false) {
+    public let owner: Owner?
+    public init(_ agent: Agent, _ id: String, _ project: String, _ event: Evidence, _ at: Double,
+                desktop: Bool = false, owner: Owner? = nil) {
         self.agent = agent
         self.id = id
         self.project = project
         self.event = event
         self.at = at
         self.desktop = desktop
+        self.owner = owner
     }
 }
 
@@ -55,6 +58,8 @@ public struct Row: Codable {
     public let agent: Agent, id: String
     public var project: String, state: State, enteredAt: Double, lastSeen: Double, ttl: Double
     public var desktop: Bool
+    public var owner: Owner?
+    public var activeOwner: Owner? { state == .working || state == .waiting ? owner : nil }
     fileprivate var confirmedWait = false
     public var action: String {
         switch state {
@@ -74,6 +79,17 @@ public struct Row: Codable {
             }
         }
         return "Open \(agent.app)"
+    }
+}
+
+public enum ProcessLiveness {
+    case alive, exited, reused, unknown
+}
+
+public func rowsWithExitedOwners(_ rows: [Row], liveness: [Owner: ProcessLiveness]) -> [Row] {
+    rows.filter { row in
+        guard let owner = row.activeOwner else { return false }
+        return liveness[owner] == .exited || liveness[owner] == .reused
     }
 }
 
@@ -112,23 +128,44 @@ public struct Model {
     private var sessions = [String: Row]()
     // Watermarks also cover cancellations, so a late disk read cannot resurrect a turn.
     private var latest = [String: Double]()
+    private var owners = [String: (owner: Owner, at: Double)]()
     public var options = Options()
 
     public mutating func expire(at now: Double) {
         sessions = sessions.filter { now - $0.value.lastSeen < lifetime($0.value) }
         latest = latest.filter { now - $0.value < 86400 }
+        owners = owners.filter { now - $0.value.at < 86400 }
     }
     private func lifetime(_ row: Row) -> Double { row.state == .done ? options.recent : row.ttl }
 
+    @discardableResult
+    public mutating func removeExitedOwners(_ liveness: [Owner: ProcessLiveness]) -> Bool {
+        let rows = rowsWithExitedOwners(Array(sessions.values), liveness: liveness)
+        for row in rows {
+            // Leave the event watermark alone so a completion already on disk can still arrive.
+            sessions[row.agent.rawValue + "/" + row.id] = nil
+        }
+        return !rows.isEmpty
+    }
+
     public mutating func apply(_ s: Signal, now: Double, notify: Bool = true) -> Alert? {
         let key = s.agent.rawValue + "/" + s.id
-        guard validID(s.id), s.at <= now + 1, now - s.at < 86400, s.at >= latest[key, default: -.infinity] else { return nil }
+        guard validID(s.id), s.at <= now + 1, now - s.at < 86400 else { return nil }
+        if s.event == .ownerObserved {
+            if let owner = s.owner, owner.pid > 1, owner.seconds > 0, owner.micros < 1_000_000,
+               s.at >= owners[key]?.at ?? -.infinity {
+                owners[key] = (owner, s.at)
+                sessions[key]?.owner = owner
+            }
+            return nil
+        }
+        guard s.at >= latest[key, default: -.infinity] else { return nil }
         var old = sessions[key]
         if let row = old, s.at - row.lastSeen >= lifetime(row) { old = nil; sessions[key] = nil }
         let state: State
         switch s.event {
-        case .ownerLost where old?.state != .working && old?.state != .waiting: return nil
-        case .ownerLost, .cancelled:
+        case .ownerObserved: return nil
+        case .cancelled:
             latest[key] = s.at
             sessions[key] = nil
             return nil
@@ -149,7 +186,8 @@ public struct Model {
         let entered = old?.state == state ? old!.enteredAt : s.at
         let project = s.project.isEmpty ? old?.project ?? s.agent.rawValue : s.project
         sessions[key] = Row(agent: s.agent, id: s.id, project: project, state: state,
-                            enteredAt: entered, lastSeen: s.at, ttl: ttl, desktop: s.desktop || old?.desktop == true)
+                            enteredAt: entered, lastSeen: s.at, ttl: ttl, desktop: s.desktop || old?.desktop == true,
+                            owner: owners[key]?.owner)
         let alreadyConfirmed = old?.state == .waiting && old?.confirmedWait == true
         if state == .waiting {
             sessions[key]?.confirmedWait = alreadyConfirmed || s.event == .approval

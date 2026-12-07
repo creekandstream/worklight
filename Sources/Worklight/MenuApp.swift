@@ -7,7 +7,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let menu = NSMenu()
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
-    private var model = Model(), usage: Usage?, animation: Timer?, frame = 0
+    private var usage: Usage?, animation: Timer?, frame = 0
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
@@ -35,27 +35,22 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             center?.delegate = self
             center?.requestAuthorization(options: [.alert]) { _, _ in }
         }
-        monitor.update = { [weak self] signals, usage, quiet in
+        monitor.update = { [weak self] alerts, usage, _ in
             guard let self = self else { return }
             let now = Date().timeIntervalSince1970
-            self.model.options = self.settings.model
-            var alerts = [Alert]()
-            for s in signals {
-                if let alert = self.model.apply(s, now: now, notify: !quiet) { alerts.append(alert) }
-            }
-            self.model.expire(at: now); self.usage = usage
-            let rows = self.model.display(at: now).rows
+            self.usage = usage
+            let rows = self.monitor.model.display(at: now).rows
             // A request already resolved within this read has nothing left to review.
             for alert in alerts where rows.contains(where: { $0.id == alert.id && $0.agent == alert.agent && $0.state == alert.state }) {
                 self.deliver(alert)
             }
-            self.refresh()
+            self.refresh(updateMenu: self.menuTimer != nil)
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
         refresh(); monitor.start()
     }
     @objc private func woke() {
-        model.expire(at: Date().timeIntervalSince1970); refresh(); monitor.wake()
+        monitor.model.expire(at: Date().timeIntervalSince1970); refresh(); monitor.wake()
     }
     private func glyph(for key: GlyphKey) -> NSImage {
         if let image = glyphs[key] { return image }
@@ -71,9 +66,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
 
     private func refresh(updateMenu: Bool = false) {
         guard let button = status?.button else { return }
-        model.options = settings.model
+        monitor.model.options = settings.model
         let now = Date().timeIntervalSince1970
-        let display = model.display(at: now, doneSeenAt: doneSeenAt)
+        let display = monitor.model.display(at: now, doneSeenAt: doneSeenAt)
         if updateMenu {
             refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
                         tint: settings.rowTint)
@@ -109,7 +104,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         guard menuTimer == nil else { return }
         rebuildMenu(showUsage: settings.defaults.bool(forKey: "usage"), options: settings.menu())
         let now = Date().timeIntervalSince1970
-        refreshMenu(rows: model.display(at: now).rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
+        refreshMenu(rows: monitor.model.display(at: now).rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
                     tint: settings.rowTint)
     }
 
@@ -130,8 +125,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
 
     func menuWillOpen(_ menu: NSMenu) {
-        doneSeenAt = Date().timeIntervalSince1970
-        refresh()
+        let now = Date().timeIntervalSince1970
+        doneSeenAt = now
+        monitor.checkOwners(at: now)
+        refresh(updateMenu: true)
         menuTimer?.invalidate()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.refresh(updateMenu: true)
@@ -231,7 +228,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
                                 withCompletionHandler completion: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         DispatchQueue.main.async {
-            if let row = self.model.display(at: Date().timeIntervalSince1970).rows.first(where: {
+            if let row = self.monitor.model.display(at: Date().timeIntervalSince1970).rows.first(where: {
                 $0.id == info["id"] as? String && $0.agent.rawValue == info["agent"] as? String
             }) { self.activate(row) }
             completion()

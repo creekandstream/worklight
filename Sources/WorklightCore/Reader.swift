@@ -32,7 +32,6 @@ public final class Reader {
     private let fm = FileManager.default, decoder = JSONDecoder()
     private var cursors = [URL: Cursor]()
     private var hookVersions = [URL: Date]()
-    private var owners = [URL: Hook]()
     private var hookTimes = [URL: Double]()
     private let iso = ISO8601DateFormatter(), fractional = ISO8601DateFormatter()
     public init(home: URL) {
@@ -80,18 +79,6 @@ public final class Reader {
         }.map(\.element)
     }
 
-    public func checkOwners(now: Double, lost: (Owner) -> Bool) -> [Signal] {
-        var events = [Signal]()
-        for (url, h) in owners {
-            guard now - h.at < 86400, let owner = h.owner else { owners[url] = nil; continue }
-            if lost(owner) {
-                events.append(Signal(h.agent, h.id, h.project, .ownerLost, now))
-                owners[url] = nil
-            }
-        }
-        return events
-    }
-
     private func readHooks(_ url: URL, into signals: inout [Signal]) {
         guard let data = try? Data(contentsOf: url), data.count <= 262144,
               let hooks = try? decoder.decode([Hook].self, from: data) else { return }
@@ -101,8 +88,10 @@ public final class Reader {
             // Replay the bounded prefix to reconstruct a pending Stop without alerting twice.
             let signal = adapter(h.agent).read(.hook(h), context: &context, at: h.at)
             if h.at > hookTimes[url, default: -.infinity] {
+                if let owner = h.owner {
+                    signals.append(Signal(h.agent, h.id, h.project, .ownerObserved, h.at, owner: owner))
+                }
                 if let signal = signal { signals.append(signal) }
-                owners[url] = h.owner == nil ? nil : h
                 hookTimes[url] = h.at
             }
         }

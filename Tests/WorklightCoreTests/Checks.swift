@@ -8,6 +8,37 @@ private func check(_ condition: @autoclosure () throws -> Bool, _ message: Strin
 private func record(_ json: String) throws -> Record { try JSONDecoder().decode(Record.self, from: Data(json.utf8)) }
 
 struct Checks {
+    static func processOwners() throws {
+        var model = Model()
+        let exited = Owner(pid: 10, seconds: 100, micros: 1)
+        let reused = Owner(pid: 11, seconds: 100, micros: 2)
+        let alive = Owner(pid: 12, seconds: 100, micros: 3)
+        let unknown = Owner(pid: 13, seconds: 100, micros: 4)
+        let cases: [(String, Evidence, Owner?)] = [
+            ("exited", .start, exited), ("reused", .approval, reused), ("alive", .start, alive),
+            ("unknown", .start, unknown), ("legacy", .start, nil), ("done", .completed, exited),
+        ]
+        for (id, event, owner) in cases {
+            _ = model.apply(Signal(.codex, id, "repo", event, 105), now: 105)
+            if let owner = owner {
+                _ = model.apply(Signal(.codex, id, "repo", .ownerObserved, 104, owner: owner), now: 105)
+            }
+        }
+        _ = model.apply(Signal(.codex, "alive", "repo", .heartbeat, 106), now: 106)
+        let answers: [Owner: ProcessLiveness] = [exited: .exited, reused: .reused, alive: .alive, unknown: .unknown]
+        let rows = model.display(at: 106).rows
+        try check(Set(rowsWithExitedOwners(rows, liveness: answers).map(\.id)) == ["exited", "reused"],
+                  "only active rows with a verified exit or PID reuse are dropped")
+        try check(model.removeExitedOwners(answers), "verified owner loss removes rows")
+        try check(Set(model.display(at: 106).rows.map(\.id)) == ["alive", "unknown", "legacy", "done"],
+                  "live or unknown process, legacy row and Done survive")
+        _ = model.apply(Signal(.codex, "exited", "repo", .completed, 105.5), now: 107)
+        try check(model.display(at: 107).rows.contains { $0.id == "exited" && $0.state == .done },
+                  "a completion written before exit can arrive after the process notification")
+        model.expire(at: 405)
+        try check(!model.display(at: 405).rows.contains { $0.id == "legacy" }, "legacy row expires at its usual TTL")
+    }
+
     static func statusPills() throws {
         var model = Model()
         func apply(_ agent: Agent, _ event: Evidence, at time: Double, id: String) {
@@ -118,8 +149,6 @@ struct Checks {
         _ = replay.apply(Signal(.codex, "s", "repo", .start, 100), now: 510)
         _ = replay.apply(Signal(.codex, "s", "repo", .heartbeat, 350), now: 510)
         try check(replay.display(at: 510).rows.first?.enteredAt == 100, "replay preserves state age across fresh evidence")
-        try check(replay.apply(Signal(.codex, "s", "repo", .ownerLost, 510), now: 510) == nil &&
-                  replay.display(at: 510).rows.isEmpty, "verified owner loss clears silently")
         var o = Options()
         o.quiet = true
         let utc = Calendar(identifier: .iso8601)

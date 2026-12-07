@@ -32,6 +32,20 @@ if args.first == "--simulate", args.count == 2 {
     }
     monitor.start()
     withExtendedLifetime(monitor) { dispatchMain() }
+} else if args.first == "--headless-exit-proof", args.count == 2 {
+    let home = URL(fileURLWithPath: args[1], isDirectory: true)
+    let monitor = Monitor(home: home, demo: false)
+    var wasWorking = false
+    monitor.update = { [weak monitor] _, _, _ in
+        guard let monitor = monitor else { return }
+        let working = monitor.model.display(at: Date().timeIntervalSince1970).rows.contains { $0.state == .working }
+        if working != wasWorking {
+            fputs(working ? "working\n" : "gone\n", stderr)
+            wasWorking = working
+        }
+    }
+    monitor.start()
+    withExtendedLifetime(monitor) { dispatchMain() }
 } else if args.isEmpty || args == ["--demo-idle"] {
     let app = NSApplication.shared
     let delegate = MenuApp(demo: !args.isEmpty)

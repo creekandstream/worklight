@@ -365,19 +365,21 @@ private func writeStatusPreviews(in directory: URL) throws {
     for (name, appearance, bar, channel) in bars {
         let ink = StatusRGBA(red: channel, green: channel, blue: channel, alpha: 1)
         let lamp = renderGlyph(GlyphKey(agent: nil, rendering: .colored(ink)))
-        let zoom = lamp.size.width * 4
-        let panel = NSRect(x: 0, y: 0, width: strip.width, height: zoom + 8)
-        let top = strip.offsetBy(dx: 0, dy: panel.height + 2)
+        let panel = NSRect(x: 0, y: 0, width: 48, height: strip.height)
         let file = directory.appendingPathComponent("idle-\(name).png")
-        try writeSheet(to: file, bounds: panel.union(top), scale: 2, appearance: appearance) { cg in
+        let bitmap = try renderBitmap(bounds: panel, scale: 2, appearance: appearance) { _ in
             bar.setFill()
-            top.fill()
             panel.fill()
-            lamp.draw(at: NSPoint(x: top.midX - lamp.size.width / 2, y: top.midY - lamp.size.height / 2),
+            lamp.draw(at: NSPoint(x: panel.midX - lamp.size.width / 2, y: panel.midY - lamp.size.height / 2),
                       from: .zero, operation: .sourceOver, fraction: 1)
-            cg.interpolationQuality = .high
-            lamp.draw(in: NSRect(x: top.midX - zoom / 2, y: 4, width: zoom, height: zoom),
-                      from: .zero, operation: .sourceOver, fraction: 1)
+        }
+        guard let png = bitmap.representation(using: .png, properties: [:]),
+              let pixels = bitmap.cgImage else { throw MenuSheetError.bitmap }
+        try png.write(to: file, options: .atomic)
+        let zoom = directory.appendingPathComponent("idle-\(name)-zoom.png")
+        try writeSheet(to: zoom, bounds: panel, scale: 12, appearance: appearance) { cg in
+            cg.interpolationQuality = .none
+            cg.draw(pixels, in: panel)
         }
     }
 }

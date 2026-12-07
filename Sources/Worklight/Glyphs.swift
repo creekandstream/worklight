@@ -2,6 +2,7 @@ import AppKit
 import WorklightCore
 
 private let glyphSide: CGFloat = 18
+private let idleSize = NSSize(width: 12, height: 20)
 private let providerScales = [1, 2, 3]
 private let providerGlyphs: [Agent: NSImage] = {
     var images: [Agent: NSImage] = [:]
@@ -36,7 +37,7 @@ private struct Glyph {
     let outline = NSBezierPath()
     let dots = NSBezierPath()
 
-    init(_ agent: Agent?, bold: Bool = false) {
+    init(_ agent: Agent) {
         outline.lineWidth = 1.7
         outline.lineJoinStyle = .round
         outline.lineCapStyle = .round
@@ -65,14 +66,6 @@ private struct Glyph {
         case .dot:
             outline.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12))
             dot(x: 9, y: 9, diameter: 4)
-        case nil:
-            outline.lineWidth = bold ? 1.95 : 1.35
-            outline.appendRoundedRect(NSRect(x: 4.5, y: 4.5, width: 9, height: 10.5), xRadius: 3.5, yRadius: 3.5)
-            line([(4.7, 7.5), (13.3, 7.5)])
-            line([(4.7, 11.75), (13.3, 11.75)])
-            dot(x: 9, y: 9.65, diameter: 2.3)
-            line([(9, 4.5), (9, 2.85)])
-            line([(7.5, 2.85), (10.5, 2.85)])
         }
     }
 
@@ -95,6 +88,28 @@ private struct Glyph {
             dots.fill()
         }
     }
+}
+
+private func drawIdleGlyph(in ink: NSColor, bold: Bool) {
+    func rect(_ x: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
+        NSRect(x: x, y: idleSize.height - top - height, width: width, height: height)
+    }
+    let cage = rect(0, 0, idleSize.width, 16.5)
+    let radius: CGFloat = 4.3
+    let stroke: CGFloat = bold ? 1.5 : 1
+    let outline = NSBezierPath(roundedRect: cage, xRadius: radius, yRadius: radius)
+    outline.appendRoundedRect(cage.insetBy(dx: stroke, dy: stroke), xRadius: radius - stroke, yRadius: radius - stroke)
+    outline.windingRule = .evenOdd
+
+    // Round the horizontal edges to half-point boundaries for the 2x representation.
+    let barTops: [CGFloat] = [3, 6, 9.5, 12.5]
+    let barHeight: CGFloat = bold ? 1.5 : 1
+    ink.setFill()
+    outline.fill()
+    for top in barTops { rect(0.5, top, 11, barHeight).fill() }
+    rect(4.5, 3.5, 3, 6.5).fill()
+    rect(5.25, 10, 1.5, 3).fill()
+    NSBezierPath(roundedRect: rect(2.5, 17.5, 7, 2.5), xRadius: 0.75, yRadius: 0.75).fill()
 }
 
 extension StatusRGBA {
@@ -157,10 +172,11 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         return provider
     }
     let badge = key.highContrast && key.agent != nil
-    let size = badge ? NSSize(width: 22, height: 16) : NSSize(width: glyphSide, height: glyphSide)
+    let providerSize = NSSize(width: glyphSide, height: glyphSide)
+    let size = key.agent == nil ? idleSize : badge ? NSSize(width: 22, height: 16) : providerSize
     let image = NSImage(size: size)
     image.isTemplate = key.highContrast || key.rendering == .template
-    let glyph = provider == nil ? Glyph(key.agent, bold: key.highContrast) : nil
+    let glyph = provider == nil ? key.agent.map(Glyph.init) : nil
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
     let color = key.highContrast ? NSColor.black : key.rendering.color?.appKitColor ?? .black
     let ink = color.withAlphaComponent(color.alphaComponent * alpha[key.frame])
@@ -194,6 +210,8 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
             cg.setBlendMode(.sourceIn)
             cg.setFillColor(ink.cgColor)
             cg.fill(markBounds)
+        } else if key.agent == nil {
+            drawIdleGlyph(in: ink, bold: key.highContrast)
         } else {
             glyph?.draw(in: ink)
         }
@@ -219,12 +237,12 @@ private struct GlyphSheetError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-private func checkGlyphs(_ agents: [Agent?]) throws {
+private func checkGlyphs(_ agents: [Agent]) throws {
     // Check two points of padding around the stroke and fills.
     let padded = NSRect(x: 2, y: 2, width: glyphSide - 4, height: glyphSide - 4)
     var signatures: [(elements: Int, bounds: NSRect, name: String)] = []
     for agent in agents {
-        let name = agent?.rawValue ?? "idle"
+        let name = agent.rawValue
         let glyph = Glyph(agent)
         let outline = glyph.outline
         let inset = -outline.lineWidth / 2
@@ -244,7 +262,7 @@ private func checkGlyphs(_ agents: [Agent?]) throws {
 
 func writeGlyphSheet(to url: URL) throws {
     let agents: [Agent?] = Agent.allCases.map(Optional.some) + [nil]
-    try checkGlyphs(agents)
+    try checkGlyphs(Agent.allCases)
 
     let cell = 48
     let width = cell * agents.count
@@ -264,14 +282,17 @@ func writeGlyphSheet(to url: URL) throws {
         for (column, agent) in agents.enumerated() {
             let image = renderGlyph(GlyphKey(agent: agent, rendering: rendering))
             for scale in [1, 2] {
-                let side = Int(glyphSide) * scale
-                guard let rep = image.representations.first(where: { $0.pixelsWide == side }) as? NSBitmapImageRep,
+                let pixelWidth = Int(image.size.width) * scale
+                let pixelHeight = Int(image.size.height) * scale
+                guard let rep = image.representations.first(where: {
+                    $0.pixelsWide == pixelWidth && $0.pixelsHigh == pixelHeight
+                }) as? NSBitmapImageRep,
                       let pixels = rep.cgImage else {
                     throw GlyphSheetError(message: "Could not render \(agent?.rawValue ?? "idle") at \(scale)x")
                 }
-                let offset = (cell - side) / 2
-                let y = panelBottom + (2 - scale) * cell + offset
-                cg.draw(pixels, in: CGRect(x: column * cell + offset, y: y, width: side, height: side))
+                let x = column * cell + (cell - pixelWidth) / 2
+                let y = panelBottom + (2 - scale) * cell + (cell - pixelHeight) / 2
+                cg.draw(pixels, in: CGRect(x: x, y: y, width: pixelWidth, height: pixelHeight))
             }
         }
     }

@@ -46,8 +46,14 @@ public struct Usage {
     }
 }
 
-public struct Owner: Codable {
+public struct Owner: Codable, Hashable {
     public let pid: Int32, seconds: UInt64, micros: UInt64
+
+    public init(pid: Int32, seconds: UInt64, micros: UInt64) {
+        self.pid = pid
+        self.seconds = seconds
+        self.micros = micros
+    }
 }
 public struct Hook: Codable {
     public let owner: Owner?

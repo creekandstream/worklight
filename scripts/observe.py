@@ -7,35 +7,52 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import sys
 import tempfile
 import time
 
 
+LIBPROC = ctypes.CDLL("/usr/lib/libproc.dylib")
+LIBPROC.proc_pidinfo.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+
+
+def process_info(pid):
+    info = ctypes.create_string_buffer(256)
+    size = LIBPROC.proc_pidinfo(pid, 3, 0, info, len(info))  # PROC_PIDTBSDINFO
+    if size < 136:
+        return None
+    # proc_bsdinfo has pid and ppid after the first three uint32 fields,
+    # and the start time as two uint64 fields at the end.
+    proc_pid, parent = struct.unpack_from("=II", info, 12)
+    seconds, micros = struct.unpack_from("=QQ", info, size - 16)
+    if proc_pid == pid:
+        return parent, {"pid": pid, "seconds": seconds, "micros": micros}
+    return None
+
+
 def ancestry(integration):
-    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
     pid = os.getppid()
     host = owner = None
     names = {"codex": ("codex",), "claude": ("claude",), "grok": ("grok", "grok-macos-x86_64")}
-    for _ in range(16):
-        path = ctypes.create_string_buffer(4096)
-        lib.proc_pidpath(pid, path, len(path))
-        for name in ("Claude", "Codex"):
-            if ("/" + name + ".app/Contents/").encode() in path.value:
-                host = name
-        if owner is None and os.fsdecode(path.value).rsplit("/", 1)[-1] in names[integration]:
-            info = ctypes.create_string_buffer(256)
-            size = lib.proc_pidinfo(pid, 3, 0, info, len(info))
-            if size >= 136:
-                # proc_bsdinfo ends with the process start timeval, in seconds and microseconds.
-                seconds = int.from_bytes(info.raw[size-16:size-8], sys.byteorder)
-                micros = int.from_bytes(info.raw[size-8:size], sys.byteorder)
-                owner = {"pid": pid, "seconds": seconds, "micros": micros}
-        # proc_bsdshortinfo begins with pid and ppid (uint32).
-        info = ctypes.create_string_buffer(128)
-        if pid <= 1 or lib.proc_pidinfo(pid, 13, 0, info, 64) < 8:
+    seen = set()
+    while pid > 1 and pid not in seen:
+        seen.add(pid)
+        info = process_info(pid)
+        if info is None:
             break
-        pid = int.from_bytes(info.raw[4:8], sys.byteorder)
+        parent, identity = info
+        path = ctypes.create_string_buffer(4096)
+        LIBPROC.proc_pidpath(pid, path, len(path))
+        if host is None:
+            for name in ("Claude", "Codex"):
+                if ("/" + name + ".app/Contents/").encode() in path.value:
+                    host = name
+        if owner is None and os.fsdecode(path.value).rsplit("/", 1)[-1] in names[integration]:
+            owner = identity
+        if owner is not None and host is not None:
+            break
+        pid = parent
     return host, owner
 
 
