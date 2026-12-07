@@ -17,8 +17,7 @@ Made by [Creek and Stream](https://creekandstream.com/worklight/).
 Worklight is a free, open-source macOS menu bar light for local AI coding agents, including Codex, Claude Code, and Grok Build. Click the light to see your sessions, then select a row to open its tool or saved session.
 
 <p align="center">
-  <img src="docs/images/menu-dark-2x.png" alt="Worklight menu in dark mode" width="320">
-  <img src="docs/images/menu-light-2x.png" alt="Worklight menu in light mode" width="320">
+  <img src="docs/images/menu-agents-2x.png" alt="Worklight menu with Codex and Grok Build sessions working and done" width="485">
 </p>
 
 <p align="center">
@@ -31,6 +30,10 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 - **Session rows.** Each row shows the project, the agent's icon, and its state, with an optional elapsed timer.
 - **Codex usage.** See the most recent remaining allowance and reset time for the 5-hour and weekly windows. Each reading clears at its reset time until a newer one appears.
 - **Options.** Adjust sounds, notifications, quiet hours, timers, state colors, and how long completed sessions stay visible.
+
+<p align="center">
+  <img src="docs/images/menu-options-2x.png" alt="Worklight Options menu: timers, Codex usage, sounds, quiet hours, colors, start at login, and Check for Updates" width="480">
+</p>
 
 ## Supported agents
 
