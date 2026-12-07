@@ -90,25 +90,35 @@ private struct Glyph {
     }
 }
 
-private func drawIdleGlyph(in ink: NSColor, bold: Bool) {
+func idleAppearanceName(_ appearance: NSAppearance) -> String {
+    let match = appearance.bestMatch(from: [.darkAqua, .aqua])
+    return (match ?? .aqua).rawValue
+}
+
+private func drawIdleGlyph(dark: Bool, highContrast: Bool) {
     func rect(_ x: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
         NSRect(x: x, y: idleSize.height - top - height, width: width, height: height)
     }
     let cage = rect(0, 0, idleSize.width, 16.5)
     let radius: CGFloat = 4.3
-    let stroke: CGFloat = bold ? 1.5 : 1
+    let stroke: CGFloat = highContrast ? 1.5 : 1
     let outline = NSBezierPath(roundedRect: cage, xRadius: radius, yRadius: radius)
     outline.appendRoundedRect(cage.insetBy(dx: stroke, dy: stroke), xRadius: radius - stroke, yRadius: radius - stroke)
     outline.windingRule = .evenOdd
 
-    // Round the horizontal edges to half-point boundaries for the 2x representation.
+    // Straight edges sit on the half-point grid for the 2x representation.
     let barTops: [CGFloat] = [3, 6, 9.5, 12.5]
-    let barHeight: CGFloat = bold ? 1.5 : 1
+    let barHeight: CGFloat = highContrast ? 1.5 : 0.5
+    let ink: NSColor = dark && !highContrast ? .white : .black
+    let bulb = NSColor(srgbRed: 1, green: CGFloat(dark ? 214 : 204) / 255,
+                       blue: CGFloat(dark ? 90 : 0) / 255, alpha: 1)
+    (highContrast ? ink : bulb).setFill()
+    rect(4.5, 6, 3, 6.5).fill()
+
     ink.setFill()
     outline.fill()
+    rect(5.5, 12.5, 1, 4).fill()
     for top in barTops { rect(0.5, top, 11, barHeight).fill() }
-    rect(4.5, 3.5, 3, 6.5).fill()
-    rect(5.25, 10, 1.5, 3).fill()
     NSBezierPath(roundedRect: rect(2.5, 17.5, 7, 2.5), xRadius: 0.75, yRadius: 0.75).fill()
 }
 
@@ -175,7 +185,7 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
     let providerSize = NSSize(width: glyphSide, height: glyphSide)
     let size = key.agent == nil ? idleSize : badge ? NSSize(width: 22, height: 16) : providerSize
     let image = NSImage(size: size)
-    image.isTemplate = key.highContrast || key.rendering == .template
+    image.isTemplate = key.highContrast || (key.agent != nil && key.rendering == .template)
     let glyph = provider == nil ? key.agent.map(Glyph.init) : nil
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
     let color = key.highContrast ? NSColor.black : key.rendering.color?.appKitColor ?? .black
@@ -211,7 +221,8 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
             cg.setFillColor(ink.cgColor)
             cg.fill(markBounds)
         } else if key.agent == nil {
-            drawIdleGlyph(in: ink, bold: key.highContrast)
+            drawIdleGlyph(dark: key.appearanceName == NSAppearance.Name.darkAqua.rawValue,
+                          highContrast: key.highContrast)
         } else {
             glyph?.draw(in: ink)
         }
@@ -280,7 +291,8 @@ func writeGlyphSheet(to url: URL) throws {
         let channel: CGFloat = dark ? 1 : 0
         let rendering = GlyphRendering.colored(StatusRGBA(red: channel, green: channel, blue: channel, alpha: 1))
         for (column, agent) in agents.enumerated() {
-            let image = renderGlyph(GlyphKey(agent: agent, rendering: rendering))
+            let image = renderGlyph(GlyphKey(agent: agent, rendering: rendering,
+                                             appearanceName: dark ? NSAppearance.Name.darkAqua.rawValue : nil))
             for scale in [1, 2] {
                 let pixelWidth = Int(image.size.width) * scale
                 let pixelHeight = Int(image.size.height) * scale

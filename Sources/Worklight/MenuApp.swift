@@ -16,6 +16,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private weak var highlightedView: NSView?
     private var center: UNUserNotificationCenter?
     private var glyphs: [GlyphKey: NSImage] = [:]
+    private var statusAppearanceObservation: NSKeyValueObservation?
     private var appliedStatus: StatusButtonValues?
     private let debugStatus = ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1"
     private let demo: Bool
@@ -25,6 +26,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status?.button?.imagePosition = .imageOnly
+        statusAppearanceObservation = status?.button?.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
+            self?.refresh()
+        }
         logStatus("created status item")
         menu.delegate = self
         status?.menu = menu
@@ -84,7 +88,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         var values: StatusButtonValues?
         button.effectiveAppearance.performAsCurrentDrawingAppearance {
             values = StatusButtonValues(display: display, frame: frame,
-                                        highContrast: settings.defaults.bool(forKey: "highContrast")) {
+                                        highContrast: settings.defaults.bool(forKey: "highContrast"),
+                                        idleAppearanceName: idleAppearanceName(button.effectiveAppearance)) {
                 settings.statusTint(for: $0)?.statusRGBA
             }
         }

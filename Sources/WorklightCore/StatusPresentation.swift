@@ -117,8 +117,10 @@ public struct StatusButtonValues {
     }
 
     public init(display: Display, frame: Int = 0, highContrast: Bool = false,
-                color: (State) -> StatusRGBA?) {
-        idleGlyph = display.pills.isEmpty ? GlyphKey(agent: nil, highContrast: highContrast) : nil
+                idleAppearanceName: String? = nil, color: (State) -> StatusRGBA?) {
+        idleGlyph = display.pills.isEmpty
+            ? GlyphKey(agent: nil, highContrast: highContrast, appearanceName: highContrast ? nil : idleAppearanceName)
+            : nil
         let white = GlyphRendering.colored(StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1))
         pills = display.pills.enumerated().map { index, pill in
             let marks = index == 0 ? pill.agents.map {

@@ -55,12 +55,13 @@ func checkStateColors() throws {
         guard available == custom, settings.statusTint(for: .open) == nil, settings.statusTint(for: nil) == nil else {
             throw CheckError.failed("custom Available colors apply only to rows", #line)
         }
-        for state: State? in [nil, .open] {
-            let rendering = statusGlyphRendering(for: state, resolvedColor: nil, onDarkBar: true)
-            let agent: Agent? = state == .open ? .codex : nil
-            guard rendering == .template, renderGlyph(GlyphKey(agent: agent, rendering: rendering)).isTemplate else {
-                throw CheckError.failed("idle and Available render template images", #line)
-            }
+        let idle = Model().display(at: 0)
+        let dark = StatusButtonValues(display: idle, idleAppearanceName: NSAppearance.Name.darkAqua.rawValue) { _ in nil }
+        let light = StatusButtonValues(display: idle, idleAppearanceName: NSAppearance.Name.aqua.rawValue) { _ in nil }
+        let highContrast = StatusButtonValues(display: idle, highContrast: true) { _ in nil }
+        guard !renderStatusImage(dark).isTemplate, !renderStatusImage(light).isTemplate,
+              renderStatusImage(highContrast).isTemplate, light.changes(from: dark) == .image else {
+            throw CheckError.failed("idle uses appearance-specific color and a high-contrast template", #line)
         }
         guard renderGlyph(GlyphKey(agent: .codex, highContrast: true)).isTemplate else {
             throw CheckError.failed("high contrast renders a template badge", #line)

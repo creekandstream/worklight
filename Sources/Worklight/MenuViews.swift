@@ -323,7 +323,10 @@ private func statusFixture(_ sessions: [(Agent, Evidence)], doneSeen: Bool = fal
 }
 
 private func drawStatusPreview(_ display: Display, in bounds: NSRect) {
-    let values = StatusButtonValues(display: display) { Settings.defaultColor($0)?.statusRGBA }
+    let values = StatusButtonValues(display: display,
+                                    idleAppearanceName: idleAppearanceName(.currentDrawing())) {
+        Settings.defaultColor($0)?.statusRGBA
+    }
     let image = renderStatusImage(values)
     image.draw(at: NSPoint(x: bounds.midX - image.size.width / 2, y: bounds.midY - image.size.height / 2),
                from: .zero, operation: .sourceOver, fraction: 1)
@@ -361,18 +364,30 @@ private func writeStatusPreviews(in directory: URL) throws {
         }
     }
 
-    let bars = [("dark", dark, darkBar, CGFloat(1)), ("light", light, lightBar, CGFloat(0))]
-    for (name, appearance, bar, channel) in bars {
-        let ink = StatusRGBA(red: channel, green: channel, blue: channel, alpha: 1)
-        let lamp = renderGlyph(GlyphKey(agent: nil, rendering: .colored(ink)))
+    let idle = statusFixture([])
+    let bars = [("dark", dark, darkBar), ("light", light, lightBar)]
+    for (name, appearance, bar) in bars {
         let panel = NSRect(x: 0, y: 0, width: 48, height: strip.height)
         let file = directory.appendingPathComponent("idle-\(name).png")
         let bitmap = try renderBitmap(bounds: panel, scale: 2, appearance: appearance) { _ in
             bar.setFill()
             panel.fill()
-            lamp.draw(at: NSPoint(x: panel.midX - lamp.size.width / 2, y: panel.midY - lamp.size.height / 2),
-                      from: .zero, operation: .sourceOver, fraction: 1)
+            drawStatusPreview(idle, in: panel)
         }
+        // The 2x lamp begins at (36, 4). The bulb starts at (45, 16)
+        // and extends six pixels across and thirteen pixels down.
+        var yellowPixels = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let rgb = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      rgb.redComponent > 0.9, rgb.greenComponent > 0.7, rgb.blueComponent < 0.5 else { continue }
+                guard (45..<51).contains(x), (16..<29).contains(y) else {
+                    throw MenuSheetError.visibility("Idle bulb color outside its bounds", appearance.name)
+                }
+                yellowPixels += 1
+            }
+        }
+        guard yellowPixels > 0 else { throw MenuSheetError.visibility("Idle bulb", appearance.name) }
         guard let png = bitmap.representation(using: .png, properties: [:]),
               let pixels = bitmap.cgImage else { throw MenuSheetError.bitmap }
         try png.write(to: file, options: .atomic)
