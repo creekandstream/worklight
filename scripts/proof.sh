@@ -31,29 +31,22 @@ bundle() {
     local begin=$SECONDS
     scripts/build-app.sh && codesign --verify --strict "$app" &&
         [[ $(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$app/Contents/Info.plist") == true ]] &&
-        lipo "$bin" -verify_arch x86_64 && [[ $((SECONDS - begin)) -lt 600 ]] || return 1
-    echo "Intel bundle built in $((SECONDS - begin)) seconds; $(stat -f %z "$bin") byte executable"
+        lipo "$bin" -verify_arch "$(uname -m)" && [[ $((SECONDS - begin)) -lt 600 ]] || return 1
+    echo "Bundle built in $((SECONDS - begin)) seconds; $(stat -f %z "$bin") byte executable"
 }
 clt_tests() {
     local dir=.build/clt
     cat > "$dir/main.swift" <<'SWIFT'
 import Foundation
-do {
-    try checkStateColors(); print("PASS state palette and saved-color migration")
-    try checkSoundSelection(); print("PASS sound selection plays immediately and passive settings are silent")
-    try checkDoneSoundDefault(); print("PASS registered Funk default preserves a saved Done sound")
-    try checkLatestRelease(); print("PASS latest-release fixtures and numeric version comparison")
-    try Checks.loginItem(); print("PASS login item migration and reconciliation")
-    try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
-    try Checks.processOwners(); print("PASS exited, reused, live, unknown and missing owners, and preserved Done rows")
-    try Checks.statusPills(); print("PASS Done acknowledgement, split pill counts and provider mark order")
-    try Checks.adapters(); print("PASS evidence and fallback for six adapters")
-    try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
-} catch { print("FAIL unit checks: \(error)"); exit(1) }
+var failed = false
+for check in allChecks {
+    do { try check.run(); print("PASS \(check.name)") } catch { print("FAIL \(check.name): \(error)"); failed = true }
+}
+exit(failed ? 1 : 0)
 SWIFT
     swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 2 -I "$dir" -L "$dir" -lWorklightCore \
         Sources/Worklight/{Glyphs,Options,UpdateCheck}.swift \
-        Tests/WorklightCoreTests/{Checks,ReleaseChecks,StateColors,SoundSelection}.swift "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
+        $(ls Tests/WorklightCoreTests/*.swift | /usr/bin/grep -v WorklightTests.swift) "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
 }
 simulate() {
     "$bin" --simulate Fixtures/approval.json >.build/approval-result.json || return 1
@@ -142,12 +135,13 @@ no_machine_details() {
     result=$?
     [[ $result == 1 ]]
 }
+check 'every check function is in allChecks' /usr/bin/python3 -IB scripts/check-registry.py
 if [[ $has_platform_path == 1 ]]; then
     check 'swift build -c release' swift build -c release -j 2 --disable-sandbox --manifest-cache local
 else
     skip 'swift build -c release (SwiftPM needs the Xcode platform path; Command Line Tools only; covered by the swiftc bundle build)'
 fi
-check 'ad-hoc bundle, LSUIElement, x86_64 and build time' bundle
+check 'ad-hoc bundle, LSUIElement, host architecture and build time' bundle
 check 'playback-only source, binary, and version metadata' playback_only
 bundled_app_icon() {
     cmp Resources/AppIcon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" &&
