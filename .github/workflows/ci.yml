@@ -1,0 +1,14 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  proof:
+    # Worklight targets Intel Macs. macos-15-intel is the last x86_64 runner and retires in August 2027.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test -j 2 --disable-sandbox --manifest-cache local
+      - run: scripts/proof.sh
