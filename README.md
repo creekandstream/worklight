@@ -89,7 +89,7 @@ Worklight detects activity on your Mac and sends no telemetry. Choosing **Option
 
 **What do the macOS menu bar colors mean?**
 
-Red means Working, orange means Needs you, and blue means Done. The menu bar light uses the system’s monochrome appearance when idle or Available. Inside the menu, Available provider and session rows have a green dot by default.
+Red means Working, orange means Needs you, and blue means Done. When nothing needs you, the menu bar shows the lit bulb icon (monochrome in high-contrast mode). Inside the menu, Available provider and session rows have a green dot by default.
 
 **Does Worklight support Codex, Claude Code, and Grok?**
 
