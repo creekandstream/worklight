@@ -257,37 +257,44 @@ private func verifyRow(_ view: NSView, dark: Bool, ambient: NSAppearance,
 
 private func writeMenuBarStates(in directory: URL) throws {
     guard let appearance = NSAppearance(named: .darkAqua) else { throw MenuSheetError.bitmap }
-    var icons: [(String, NSImage)] = []
-    appearance.performAsCurrentDrawingAppearance {
-        for (state, tint) in Settings.palette {
-            guard let color = tint.usingColorSpace(.sRGB) else { continue }
-            let rgba = StatusRGBA(red: color.redComponent, green: color.greenComponent,
-                                  blue: color.blueComponent, alpha: color.alphaComponent)
-            let rendering = statusGlyphRendering(for: state, resolvedColor: rgba, onDarkBar: true)
-            // Draw template marks in white on the sheet's simulated dark menu bar.
-            let preview = rendering.color ?? StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1)
-            let label = state == .waiting ? "Needs you" : state.label
-            icons.append((label, renderGlyph(GlyphKey(agent: .codex, rendering: .colored(preview)))))
-        }
-    }
-    guard icons.count == Settings.palette.count else { throw MenuSheetError.bitmap }
-
+    let columns: [(String, Display, CGFloat)] = [
+        ("Working", statusFixture([(.codex, .start)]), 89),
+        ("Needs you", statusFixture([(.codex, .approval)]), 105),
+        ("Done", statusFixture([(.codex, .completed)]), 73),
+        ("Available", statusFixture([]), 53)
+    ]
     let bounds = NSRect(x: 0, y: 0, width: 320, height: 50)
-    let file = directory.appendingPathComponent("menubar-states-2x.png")
-    try writeSheet(to: file, bounds: bounds, scale: 2, appearance: appearance) { _ in
+    let availableWidth = columns[3].2
+    let bitmap = try renderBitmap(bounds: bounds, scale: 2, appearance: appearance) { _ in
         let shade: CGFloat = 30 / 255
         NSColor(srgbRed: shade, green: shade, blue: shade, alpha: 1).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 9, yRadius: 9).fill()
-        let columnWidth = bounds.width / CGFloat(icons.count)
-        for (index, entry) in icons.enumerated() {
-            let (label, icon) = entry
-            let x = CGFloat(index) * columnWidth
-            icon.draw(at: NSPoint(x: x + (columnWidth - icon.size.width) / 2, y: 23),
-                      from: .zero, operation: .sourceOver, fraction: 1)
+        var x: CGFloat = 0
+        for (label, display, columnWidth) in columns {
+            drawStatusPreview(display, in: NSRect(x: x, y: 20, width: columnWidth, height: 27))
             drawMenuText(label, in: NSRect(x: x, y: 5, width: columnWidth, height: 15),
                          font: .systemFont(ofSize: 11), color: .labelColor, alignment: .center)
+            x += columnWidth
         }
     }
+
+    let available = NSRect(x: bounds.width - availableWidth, y: 20, width: availableWidth, height: 27)
+    var yellowPixels = 0
+    for y in Int(bounds.maxY - available.maxY) * 2..<Int(bounds.maxY - available.minY) * 2 {
+        for x in Int(available.minX) * 2..<Int(available.maxX) * 2 {
+            if isBulbYellow(bitmap.colorAt(x: x, y: y)) { yellowPixels += 1 }
+        }
+    }
+    guard yellowPixels > 0 else { throw MenuSheetError.visibility("Available bulb", appearance.name) }
+    print("Verified Available column has \(yellowPixels) yellow bulb pixels")
+
+    guard let png = bitmap.representation(using: .png, properties: [:]) else { throw MenuSheetError.bitmap }
+    try png.write(to: directory.appendingPathComponent("menubar-states-2x.png"), options: .atomic)
+}
+
+private func isBulbYellow(_ color: NSColor?) -> Bool {
+    guard let rgb = color?.usingColorSpace(.sRGB) else { return false }
+    return rgb.redComponent > 0.9 && rgb.greenComponent > 0.7 && rgb.blueComponent < 0.5
 }
 
 private func writeStatusPillReviews(in directory: URL) throws {
@@ -379,8 +386,7 @@ private func writeStatusPreviews(in directory: URL) throws {
         var yellowPixels = 0
         for y in 0..<bitmap.pixelsHigh {
             for x in 0..<bitmap.pixelsWide {
-                guard let rgb = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                      rgb.redComponent > 0.9, rgb.greenComponent > 0.7, rgb.blueComponent < 0.5 else { continue }
+                guard isBulbYellow(bitmap.colorAt(x: x, y: y)) else { continue }
                 guard (45..<51).contains(x), (16..<29).contains(y) else {
                     throw MenuSheetError.visibility("Idle bulb color outside its bounds", appearance.name)
                 }

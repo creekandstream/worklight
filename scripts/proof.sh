@@ -219,7 +219,7 @@ menu_sheets() {
         echo "$file ($(stat -f %z "$file") bytes)"
     done
 }
-check 'menu width at most 320 pt, light/dark menu PNGs, and status previews' menu_sheets
+check 'menu width at most 320 pt, light/dark menu PNGs, and status previews with a yellow Available bulb' menu_sheets
 no_mark_export() {
     local result
     /usr/bin/grep -Frl -- '--export-mark' Sources/Worklight/

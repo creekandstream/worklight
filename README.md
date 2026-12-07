@@ -21,7 +21,7 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 </p>
 
 <p align="center">
-  <img src="docs/images/menubar-states-2x.png" alt="Worklight menu bar states: Working (red), Needs you (orange), Done (blue), Available (monochrome)" width="320">
+  <img src="docs/images/menubar-states-2x.png" alt="Worklight menu bar states: Working (red), Needs you (orange), Done (blue), Available (lit bulb)" width="320">
 </p>
 
 ## Features
