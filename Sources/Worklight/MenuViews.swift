@@ -296,26 +296,88 @@ private func writeStatusPillReviews(in directory: URL) throws {
         ("black", .black, .darkAqua),
         ("light", NSColor(white: 0.92, alpha: 1), .aqua)
     ]
-    let states: [(State, String, String)] = [
-        (.working, "running", "1 running"),
-        (.waiting, "needs-you", "1 needs you"),
-        (.done, "done", "1 done")
+    let states: [(Evidence, String)] = [
+        (.start, "running"), (.approval, "needs-you"), (.completed, "done")
     ]
-    let mark = renderGlyph(GlyphKey(agent: .codex, rendering: .colored(whiteStatusMark)))
     let bounds = NSRect(x: 0, y: 0, width: 160, height: 24)
     for (backgroundName, background, appearanceName) in backgrounds {
         guard let appearance = NSAppearance(named: appearanceName) else { throw MenuSheetError.bitmap }
-        for (state, name, title) in states {
-            guard let tint = Settings.defaultColor(state) else { throw MenuSheetError.fixture }
+        for (event, name) in states {
+            let display = statusFixture([(.codex, event)])
             let file = directory.appendingPathComponent("pill-\(name)-\(backgroundName).png")
             try writeSheet(to: file, bounds: bounds, scale: 2, appearance: appearance) { _ in
                 background.setFill()
                 bounds.fill()
-                let pill = renderStatusPill(mark: mark, title: title, color: tint)
-                pill.draw(at: NSPoint(x: (bounds.width - pill.size.width) / 2,
-                                      y: (bounds.height - pill.size.height) / 2),
-                          from: .zero, operation: .sourceOver, fraction: 1)
+                drawStatusPreview(display, in: bounds)
             }
+        }
+    }
+}
+
+private func statusFixture(_ sessions: [(Agent, Evidence)], doneSeen: Bool = false) -> Display {
+    var model = Model()
+    for (index, session) in sessions.enumerated() {
+        _ = model.apply(Signal(session.0, "session-\(index)", "", session.1, 1), now: 1, notify: false)
+    }
+    return model.display(at: 1, doneSeenAt: doneSeen ? 1 : nil)
+}
+
+private func drawStatusPreview(_ display: Display, in bounds: NSRect) {
+    let values = StatusButtonValues(display: display) { Settings.defaultColor($0)?.statusRGBA }
+    let image = renderStatusImage(values)
+    image.draw(at: NSPoint(x: bounds.midX - image.size.width / 2, y: bounds.midY - image.size.height / 2),
+               from: .zero, operation: .sourceOver, fraction: 1)
+}
+
+private func writeStatusPreviews(in directory: URL) throws {
+    guard let dark = NSAppearance(named: .darkAqua), let light = NSAppearance(named: .aqua) else {
+        throw MenuSheetError.bitmap
+    }
+    let strip = NSRect(x: 0, y: 0, width: 256, height: 24)
+    let darkBar = NSColor(white: 0.12, alpha: 1)
+    let lightBar = NSColor(white: 0.92, alpha: 1)
+    let split: [(Agent, Evidence)] = [(.codex, .start), (.grok, .start), (.claude, .completed)]
+    let fixtures: [(String, Display)] = [
+        ("pill-codex-grok-running", statusFixture([(.codex, .start), (.codex, .start), (.grok, .start)])),
+        ("pill-needs-you", statusFixture([(.claude, .approval)])),
+        ("pill-done", statusFixture([(.codex, .completed)])),
+        ("pill-claude-codex-grok", statusFixture([(.claude, .start), (.codex, .start), (.grok, .start)])),
+        ("split-running-done", statusFixture(split)),
+        ("split-three", statusFixture([(.codex, .approval), (.grok, .start), (.claude, .completed)])),
+        ("split-after-open", statusFixture(split, doneSeen: true))
+    ]
+    for (name, display) in fixtures {
+        let top = strip.offsetBy(dx: 0, dy: strip.height)
+        let file = directory.appendingPathComponent(name + ".png")
+        try writeSheet(to: file, bounds: strip.union(top), scale: 2, appearance: dark) { _ in
+            darkBar.setFill()
+            top.fill()
+            drawStatusPreview(display, in: top)
+            light.performAsCurrentDrawingAppearance {
+                lightBar.setFill()
+                strip.fill()
+                drawStatusPreview(display, in: strip)
+            }
+        }
+    }
+
+    let bars = [("dark", dark, darkBar, CGFloat(1)), ("light", light, lightBar, CGFloat(0))]
+    for (name, appearance, bar, channel) in bars {
+        let ink = StatusRGBA(red: channel, green: channel, blue: channel, alpha: 1)
+        let lamp = renderGlyph(GlyphKey(agent: nil, rendering: .colored(ink)))
+        let zoom = lamp.size.width * 4
+        let panel = NSRect(x: 0, y: 0, width: strip.width, height: zoom + 8)
+        let top = strip.offsetBy(dx: 0, dy: panel.height + 2)
+        let file = directory.appendingPathComponent("idle-\(name).png")
+        try writeSheet(to: file, bounds: panel.union(top), scale: 2, appearance: appearance) { cg in
+            bar.setFill()
+            top.fill()
+            panel.fill()
+            lamp.draw(at: NSPoint(x: top.midX - lamp.size.width / 2, y: top.midY - lamp.size.height / 2),
+                      from: .zero, operation: .sourceOver, fraction: 1)
+            cg.interpolationQuality = .high
+            lamp.draw(in: NSRect(x: top.midX - zoom / 2, y: 4, width: zoom, height: zoom),
+                      from: .zero, operation: .sourceOver, fraction: 1)
         }
     }
 }
@@ -416,5 +478,6 @@ func writeMenuSheets(in directory: URL) throws {
     }
     try writeMenuBarStates(in: directory)
     try writeStatusPillReviews(in: directory)
+    try writeStatusPreviews(in: directory)
     print("Menu width \(Int(width)) pt (maximum 320 pt)")
 }

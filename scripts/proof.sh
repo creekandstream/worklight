@@ -45,6 +45,7 @@ do {
     try checkLatestRelease(); print("PASS latest-release fixtures and numeric version comparison")
     try Checks.loginItem(); print("PASS login item migration and reconciliation")
     try Checks.model(); print("PASS state transitions, priority, timing, TTL and alert policy")
+    try Checks.statusPills(); print("PASS Done acknowledgement, split pill counts and provider mark order")
     try Checks.adapters(); print("PASS evidence and fallback for six adapters")
     try Checks.disk(); print("PASS append, rotation, local usage and hook cache")
 } catch { print("FAIL unit checks: \(error)"); exit(1) }
@@ -102,8 +103,8 @@ playback_only() {
         /usr/bin/grep -Fq 'AudioServicesCreateSystemSoundID' .build/audio-references.txt &&
         /usr/bin/grep -Fq 'AudioToolbox.framework' .build/audio-references.txt || return 1
     local info="$app/Contents/Info.plist"
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == 1.1 ]] &&
-        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 2 ]] &&
+    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == 1.2 ]] &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 3 ]] &&
         ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
 }
 public_remote() {
@@ -201,7 +202,10 @@ check 'padded glyphs and 1x/2x PNG sheet with idle and provider marks' glyph_she
 menu_sheets() {
     local file log=.build/menu-sheet.stderr
     local -a sheets
-    sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png .build/pill-{running,needs-you,done}-{blue,black,light}.png)
+    sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png
+        .build/pill-{running,needs-you,done}-{blue,black,light}.png .build/idle-{dark,light}.png
+        .build/pill-{codex-grok-running,needs-you,done,claude-codex-grok}.png
+        .build/split-{running-done,three,after-open}.png)
     rm -f "${sheets[@]}" || return 1
     if ! WORKLIGHT_DEBUG=1 "$bin" --menu-sheet .build 2>"$log" ||
         /usr/bin/grep -Fq 'using drawn' "$log"; then
@@ -214,7 +218,7 @@ menu_sheets() {
         echo "$file ($(stat -f %z "$file") bytes)"
     done
 }
-check 'menu width at most 320 pt, light/dark menu PNGs, and nine status pill renders' menu_sheets
+check 'menu width at most 320 pt, light/dark menu PNGs, and status previews' menu_sheets
 no_mark_export() {
     local result
     /usr/bin/grep -Frl -- '--export-mark' Sources/Worklight/

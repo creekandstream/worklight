@@ -8,6 +8,59 @@ private func check(_ condition: @autoclosure () throws -> Bool, _ message: Strin
 private func record(_ json: String) throws -> Record { try JSONDecoder().decode(Record.self, from: Data(json.utf8)) }
 
 struct Checks {
+    static func statusPills() throws {
+        var model = Model()
+        func apply(_ agent: Agent, _ event: Evidence, at time: Double, id: String) {
+            _ = model.apply(Signal(agent, id, "", event, time), now: time, notify: false)
+        }
+        apply(.codex, .completed, at: 10, id: "old")
+        try check(model.display(at: 10).title == "1 done", "unseen Done shows a pill")
+        let acknowledged = model.display(at: 10, doneSeenAt: 10)
+        try check(acknowledged.title.isEmpty && acknowledged.pills.isEmpty, "opening at the completion time clears Done")
+        try check(acknowledged.rows.map(\.state) == [.done], "acknowledged Done stays in the menu")
+        try check(model.display(at: 609, doneSeenAt: 10).rows.count == 1 &&
+                  model.display(at: 610, doneSeenAt: 10).rows.isEmpty, "acknowledged Done keeps its usual lifetime")
+
+        apply(.grok, .completed, at: 11, id: "new")
+        let laterDone = model.display(at: 11, doneSeenAt: 10)
+        try check(laterDone.title == "1 done" && laterDone.pills.first?.agents == [.grok],
+                  "only the new completion and its provider return to the pill")
+        apply(.codex, .start, at: 12, id: "first")
+        try check(model.display(at: 12, doneSeenAt: 12).title == "1 running", "Working remains after opening")
+        apply(.grok, .start, at: 13, id: "second")
+        let split = model.display(at: 13, doneSeenAt: 10)
+        try check(split.pills.map(\.state) == [.working, .done] && split.pills.map(\.count) == [2, 1],
+                  "Working and unseen Done have separate counts")
+        let opened = model.display(at: 13, doneSeenAt: 13)
+        try check(opened.pills.map(\.state) == [.working] && opened.pills.map(\.count) == [2],
+                  "opening the menu removes only the Done pill")
+        let splitValues = StatusButtonValues(display: split) { _ in nil }
+        try check(splitValues.accessibilityLabel == "2 running, 1 done" &&
+                  splitValues.pills.map { $0.marks.compactMap(\.agent) } == [[.codex, .grok], []],
+                  "the split item labels both pills and shows marks only in the first")
+
+        apply(.claude, .approval, at: 14, id: "review")
+        _ = model.apply(Signal(.grok, "second", "", .cancelled, 14), now: 14, notify: false)
+        let triplet = model.display(at: 14, doneSeenAt: 10)
+        try check(triplet.title == "1 needs you" && triplet.pills.map(\.state) == [.waiting, .working, .done] &&
+                  triplet.pills.map(\.count) == [1, 1, 1], "all three pills appear in priority order")
+        try check(StatusButtonValues(display: triplet) { _ in nil }.pills.map { $0.marks.compactMap(\.agent) } ==
+                  [[.claude], [], []], "the Needs you pill gets the only marks")
+        try check(model.display(at: 14, doneSeenAt: 14).pills.map(\.state) == [.waiting, .working],
+                  "opening the menu never acknowledges Needs you")
+
+        apply(.codex, .start, at: 15, id: "third")
+        apply(.grok, .start, at: 16, id: "fourth")
+        let running = model.display(at: 16).rows.filter { $0.state == .working }
+        try check(running.count == 3 && statusProviders(in: running) == [.codex, .grok] &&
+                  statusProviders(in: Array(running.reversed())) == [.codex, .grok],
+                  "provider marks are unique and their order does not depend on row order")
+        apply(.dot, .presence, at: 17, id: "app")
+        apply(.desktop, .presence, at: 17, id: "desktop")
+        try check(statusProviders(in: model.display(at: 17).rows) == [.codex, .claude, .grok, .desktop, .dot],
+                  "additional providers follow the preferred providers in raw-value order")
+    }
+
     static func model() throws {
         try statusPresentation()
         try menuRowUpdates()
@@ -135,7 +188,6 @@ struct Checks {
                   "the high-contrast badge uses no state color")
 
         let first = GlyphKey(agent: .codex, frame: 0)
-        let runningKey = GlyphKey(agent: .codex, rendering: .colored(blue), appearanceName: "Dark")
         let next = GlyphKey(agent: .codex, frame: 1, rendering: .colored(blue), appearanceName: "Dark")
         let otherColor = GlyphKey(agent: .codex, frame: 1, rendering: .colored(green), appearanceName: "Dark")
         let otherAppearance = GlyphKey(agent: .codex, frame: 1, rendering: .colored(blue), appearanceName: "Light")
@@ -148,14 +200,20 @@ struct Checks {
         try check(cache[otherColor] == nil && cache[otherAppearance] == nil,
                   "color and appearance each change the cache key")
 
-        let idle = StatusButtonValues(image: GlyphKey(agent: nil), title: "")
-        let available = StatusButtonValues(image: first, title: "")
-        let running = StatusButtonValues(image: first, title: "1 running", pillColor: blue)
-        let animated = StatusButtonValues(image: next, title: running.title, pillColor: blue)
-        let recolored = StatusButtonValues(image: next, title: running.title, pillColor: green)
-        let twoRunning = StatusButtonValues(image: next, title: "2 running", pillColor: blue)
+        var model = Model()
+        let idle = StatusButtonValues(display: model.display(at: 0)) { _ in nil }
+        _ = model.apply(Signal(.grok, "available", "", .presence, 1), now: 1)
+        let available = StatusButtonValues(display: model.display(at: 1)) { _ in nil }
+        _ = model.apply(Signal(.codex, "first", "", .start, 2), now: 2)
+        let display = model.display(at: 2)
+        let running = StatusButtonValues(display: display) { _ in blue }
+        let animated = StatusButtonValues(display: display, frame: 1) { _ in blue }
+        let recolored = StatusButtonValues(display: display, frame: 1) { _ in green }
+        _ = model.apply(Signal(.codex, "second", "", .start, 3), now: 3)
+        let twoRunning = StatusButtonValues(display: model.display(at: 3), frame: 1) { _ in blue }
         try check(idle.accessibilityLabel == "Worklight" && available.accessibilityLabel == "Worklight",
                   "empty activity uses the Worklight label")
+        try check(available.changes(from: idle).isEmpty, "Available uses the same idle lamp")
         try check(idle.changes(from: nil) == [.image, .accessibilityLabel], "first application initializes both fields")
         try check(running.changes(from: running).isEmpty, "unchanged status needs no assignments")
         try check(running.changes(from: idle) == [.image, .accessibilityLabel], "activity updates the image and label")

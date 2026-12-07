@@ -2,7 +2,7 @@ import AppKit
 import WorklightCore
 
 final class UpdateCheck: NSObject, URLSessionTaskDelegate {
-    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.1"
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2"
     private var checking = false
 
     func check() {

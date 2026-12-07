@@ -97,7 +97,14 @@ public struct Options {
 public struct Display: Encodable {
     public let title: String
     public let rows: [Row]
+    public let pills: [StatusPill]
     public var state: State? { rows.first?.state }
+
+    init(rows: [Row], pills: [StatusPill]) {
+        self.rows = rows
+        self.pills = pills
+        self.title = pills.first?.title ?? ""
+    }
 }
 
 public struct Model {
@@ -152,7 +159,7 @@ public struct Model {
         return Alert(agent: s.agent, id: s.id, project: project, state: state)
     }
 
-    public func display(at now: Double) -> Display {
+    public func display(at now: Double, doneSeenAt: Double? = nil) -> Display {
         let fresh = sessions.values.filter { now - $0.lastSeen < lifetime($0) }
         let activeAgents = Set(fresh.filter { $0.state != .open }.map(\.agent))
         let rows = fresh.filter { $0.state != .open || !activeAgents.contains($0.agent) }.sorted {
@@ -160,14 +167,14 @@ public struct Model {
             if $0.enteredAt != $1.enteredAt { return $0.enteredAt > $1.enteredAt }
             return ($0.agent.rawValue, $0.id) < ($1.agent.rawValue, $1.id)
         }
-        let waiting = rows.filter { $0.state == .waiting }.count
-        let running = rows.filter { $0.state == .working }.count
-        let done = rows.filter { $0.state == .done }.count
-        let title: String
-        if waiting > 0 { title = "\(waiting) needs you" }
-        else if running > 0 { title = "\(running) running" }
-        else { title = done > 0 ? "\(done) done" : "" }
-        return Display(title: title, rows: rows)
+        let pills = [State.waiting, .working, .done].compactMap { state -> StatusPill? in
+            let counted = rows.filter {
+                $0.state == state && (state != .done || $0.enteredAt > (doneSeenAt ?? -.infinity))
+            }
+            guard !counted.isEmpty else { return nil }
+            return StatusPill(state: state, count: counted.count, agents: statusProviders(in: counted))
+        }
+        return Display(rows: rows, pills: pills)
     }
 }
 

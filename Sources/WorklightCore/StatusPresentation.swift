@@ -1,5 +1,27 @@
 import Foundation
 
+public func statusProviders(in rows: [Row]) -> [Agent] {
+    let preferred: [Agent] = [.codex, .claude, .grok]
+    let agents = Set(rows.map(\.agent))
+    return preferred.filter { agents.contains($0) }
+        + agents.subtracting(preferred).sorted { $0.rawValue < $1.rawValue }
+}
+
+public struct StatusPill: Encodable {
+    public let state: State
+    public let count: Int
+    public let agents: [Agent]
+
+    public var title: String {
+        switch state {
+        case .waiting: return "\(count) needs you"
+        case .working: return "\(count) running"
+        case .done: return "\(count) done"
+        case .open: return state.label
+        }
+    }
+}
+
 public func providerIconResourceName(for agent: Agent?) -> String? {
     switch agent {
     case .codex: return "codex"
@@ -82,20 +104,33 @@ public struct StatusButtonChanges: OptionSet {
 }
 
 public struct StatusButtonValues {
-    public let image: GlyphKey
-    public let title: String
-    public let pillColor: StatusRGBA?
-    public var accessibilityLabel: String { title.isEmpty ? "Worklight" : title }
+    public struct Pill: Equatable {
+        public let title: String
+        public let color: StatusRGBA?
+        public let marks: [GlyphKey]
+    }
 
-    public init(image: GlyphKey, title: String, pillColor: StatusRGBA? = nil) {
-        self.image = image
-        self.title = title
-        self.pillColor = pillColor
+    public let idleGlyph: GlyphKey?
+    public let pills: [Pill]
+    public var accessibilityLabel: String {
+        pills.isEmpty ? "Worklight" : pills.map(\.title).joined(separator: ", ")
+    }
+
+    public init(display: Display, frame: Int = 0, highContrast: Bool = false,
+                color: (State) -> StatusRGBA?) {
+        idleGlyph = display.pills.isEmpty ? GlyphKey(agent: nil, highContrast: highContrast) : nil
+        let white = GlyphRendering.colored(StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1))
+        pills = display.pills.enumerated().map { index, pill in
+            let marks = index == 0 ? pill.agents.map {
+                GlyphKey(agent: $0, frame: pill.state == .working ? frame : 0, rendering: white)
+            } : []
+            return Pill(title: pill.title, color: color(pill.state), marks: marks)
+        }
     }
 
     public func changes(from previous: Self?) -> StatusButtonChanges {
         var changes: StatusButtonChanges = []
-        if previous?.image != image || previous?.title != title || previous?.pillColor != pillColor {
+        if previous?.pills != pills || previous?.idleGlyph != idleGlyph {
             changes.insert(.image)
         }
         if previous?.accessibilityLabel != accessibilityLabel { changes.insert(.accessibilityLabel) }

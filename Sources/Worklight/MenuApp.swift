@@ -8,6 +8,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     private var model = Model(), usage: Usage?, animation: Timer?, frame = 0
+    private var doneSeenAt: Double?
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
     private let emptySessions = NSMenuItem(title: "No active sessions", action: nil, keyEquivalent: "")
@@ -72,12 +73,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         guard let button = status?.button else { return }
         model.options = settings.model
         let now = Date().timeIntervalSince1970
-        let display = model.display(at: now)
+        let display = model.display(at: now, doneSeenAt: doneSeenAt)
         if updateMenu {
             refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
                         tint: settings.rowTint)
         }
-        let moving = display.state == .working && settings.defaults.bool(forKey: "animation")
+        let moving = display.pills.first?.state == .working && settings.defaults.bool(forKey: "animation")
         if moving && animation == nil {
             let t = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
                 guard let self = self else { return }
@@ -85,26 +86,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             }
             t.tolerance = 0.04; RunLoop.main.add(t, forMode: .common); animation = t
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
-        let active = !display.title.isEmpty
-        let highContrast = !active && settings.defaults.bool(forKey: "highContrast")
-        let key = GlyphKey(agent: display.rows.first?.agent, frame: frame, highContrast: highContrast,
-                           rendering: active ? .colored(whiteStatusMark) : .template)
-        var pillColor: StatusRGBA?
-        if active, let tint = settings.statusTint(for: display.state) {
-            button.effectiveAppearance.performAsCurrentDrawingAppearance {
-                if let color = tint.usingColorSpace(.sRGB) {
-                    pillColor = StatusRGBA(red: color.redComponent, green: color.greenComponent,
-                                           blue: color.blueComponent, alpha: color.alphaComponent)
-                }
+        var values: StatusButtonValues?
+        button.effectiveAppearance.performAsCurrentDrawingAppearance {
+            values = StatusButtonValues(display: display, frame: frame,
+                                        highContrast: settings.defaults.bool(forKey: "highContrast")) {
+                settings.statusTint(for: $0)?.statusRGBA
             }
         }
-        let values = StatusButtonValues(image: key, title: display.title, pillColor: pillColor)
+        guard let values = values else { return }
         let changes = values.changes(from: appliedStatus)
         if changes.contains(.image) {
-            let mark = glyph(for: key)
-            button.image = active ? renderStatusPill(mark: mark, title: values.title,
-                                                     color: pillColor?.appKitColor ?? .secondaryLabelColor) : mark
-            logStatus("image key=(agent: \(key.agent?.rawValue ?? "idle"), frame: \(key.frame)), highContrast=\(key.highContrast)")
+            button.image = renderStatusImage(values, glyph: glyph(for:))
+            logStatus("image title=\(String(reflecting: display.title)), frame=\(frame), highContrast=\(values.idleGlyph?.highContrast == true)")
         }
         if changes.contains(.accessibilityLabel) {
             button.setAccessibilityLabel(values.accessibilityLabel)
@@ -137,6 +130,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        doneSeenAt = Date().timeIntervalSince1970
+        refresh()
         menuTimer?.invalidate()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.refresh(updateMenu: true)

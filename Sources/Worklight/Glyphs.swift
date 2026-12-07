@@ -36,7 +36,7 @@ private struct Glyph {
     let outline = NSBezierPath()
     let dots = NSBezierPath()
 
-    init(_ agent: Agent?) {
+    init(_ agent: Agent?, bold: Bool = false) {
         outline.lineWidth = 1.7
         outline.lineJoinStyle = .round
         outline.lineCapStyle = .round
@@ -66,12 +66,13 @@ private struct Glyph {
             outline.appendOval(in: NSRect(x: 3, y: 3, width: 12, height: 12))
             dot(x: 9, y: 9, diameter: 4)
         case nil:
-            outline.lineWidth = 1.5
-            outline.appendRoundedRect(NSRect(x: 4.5, y: 4.25, width: 9, height: 11), xRadius: 4.5, yRadius: 4.5)
-            line([(4.85, 7), (13.15, 7)])
-            line([(4.75, 12), (13.25, 12)])
-            dot(x: 9, y: 9.5, diameter: 2.6)
-            line([(6.5, 2.75), (11.5, 2.75)])
+            outline.lineWidth = bold ? 1.95 : 1.35
+            outline.appendRoundedRect(NSRect(x: 4.5, y: 4.5, width: 9, height: 10.5), xRadius: 3.5, yRadius: 3.5)
+            line([(4.7, 7.5), (13.3, 7.5)])
+            line([(4.7, 11.75), (13.3, 11.75)])
+            dot(x: 9, y: 9.65, diameter: 2.3)
+            line([(9, 4.5), (9, 2.85)])
+            line([(7.5, 2.85), (10.5, 2.85)])
         }
     }
 
@@ -100,33 +101,52 @@ extension StatusRGBA {
     var appKitColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
 }
 
-let whiteStatusMark = StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1)
+extension NSColor {
+    var statusRGBA: StatusRGBA? {
+        guard let color = usingColorSpace(.sRGB) else { return nil }
+        return StatusRGBA(red: color.redComponent, green: color.greenComponent,
+                          blue: color.blueComponent, alpha: color.alphaComponent)
+    }
+}
 
-func renderStatusPill(mark: NSImage, title: String, color: NSColor) -> NSImage {
-    let text = NSAttributedString(string: title, attributes: [
-        .font: NSFont.menuBarFont(ofSize: 0),
-        .foregroundColor: NSColor.white
-    ])
-    let textSize = text.size()
-    let leftPadding: CGFloat = 4
-    let rightPadding: CGFloat = 7
-    let gap: CGFloat = 3
+func renderStatusImage(_ values: StatusButtonValues, glyph: (GlyphKey) -> NSImage = renderGlyph) -> NSImage {
+    if let idleGlyph = values.idleGlyph { return glyph(idleGlyph) }
+    let pillGap: CGFloat = 3
+    let markGap: CGFloat = 2
     let markSide: CGFloat = 16
-    let textX = leftPadding + markSide + gap
-    let width = ceil(textX + textSize.width + rightPadding)
-    let size = NSSize(width: width, height: 18)
+    let pillHeight: CGFloat = 18
+    let padding: CGFloat = 7
+    let markPadding: CGFloat = 4
+    var width: CGFloat = 0
+    let pills = values.pills.map { value -> (rect: NSRect, marks: [NSImage], text: NSAttributedString, textX: CGFloat, color: NSColor) in
+        let marks = value.marks.map(glyph)
+        let text = NSAttributedString(string: value.title, attributes: [
+            .font: NSFont.menuBarFont(ofSize: 0),
+            .foregroundColor: NSColor.white
+        ])
+        let textX = marks.isEmpty ? padding : markPadding + CGFloat(marks.count) * (markSide + markGap) + 1
+        let pillWidth = ceil(textX + text.size().width + padding)
+        let rect = NSRect(x: width, y: 0, width: pillWidth, height: pillHeight)
+        width += pillWidth + pillGap
+        return (rect, marks, text, textX, value.color?.appKitColor ?? .secondaryLabelColor)
+    }
+    let size = NSSize(width: width - pillGap, height: pillHeight)
     return NSImage(size: size, flipped: false) { bounds in
-        let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: 9, yRadius: 9)
-        color.setFill()
-        pill.fill()
-        NSColor.black.withAlphaComponent(0.28).setStroke()
-        pill.lineWidth = 0.5
-        pill.stroke()
-        mark.draw(in: NSRect(x: bounds.minX + leftPadding, y: bounds.midY - markSide / 2,
-                             width: markSide, height: markSide),
-                  from: .zero, operation: .sourceOver, fraction: 1)
-        text.draw(at: NSPoint(x: bounds.minX + textX,
-                              y: bounds.midY - textSize.height / 2))
+        for (rect, marks, text, textX, color) in pills {
+            let rect = rect.offsetBy(dx: bounds.minX, dy: bounds.minY)
+            let pill = NSBezierPath(roundedRect: rect.insetBy(dx: 0.25, dy: 0.25), xRadius: 9, yRadius: 9)
+            color.setFill()
+            pill.fill()
+            NSColor.black.withAlphaComponent(0.28).setStroke()
+            pill.lineWidth = 0.5
+            pill.stroke()
+            for (index, mark) in marks.enumerated() {
+                let x = rect.minX + markPadding + CGFloat(index) * (markSide + markGap)
+                mark.draw(in: NSRect(x: x, y: rect.midY - markSide / 2, width: markSide, height: markSide),
+                          from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            text.draw(at: NSPoint(x: rect.minX + textX, y: rect.midY - text.size().height / 2))
+        }
         return true
     }
 }
@@ -136,10 +156,11 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
     if let provider = provider, !key.highContrast, key.rendering == .template, key.frame == 0 {
         return provider
     }
-    let size = key.highContrast ? NSSize(width: 22, height: 16) : NSSize(width: glyphSide, height: glyphSide)
+    let badge = key.highContrast && key.agent != nil
+    let size = badge ? NSSize(width: 22, height: 16) : NSSize(width: glyphSide, height: glyphSide)
     let image = NSImage(size: size)
     image.isTemplate = key.highContrast || key.rendering == .template
-    let glyph = provider == nil ? Glyph(key.agent) : nil
+    let glyph = provider == nil ? Glyph(key.agent, bold: key.highContrast) : nil
     let alpha: [CGFloat] = [1, 0.8, 0.55, 0.8]
     let color = key.highContrast ? NSColor.black : key.rendering.color?.appKitColor ?? .black
     let ink = color.withAlphaComponent(color.alphaComponent * alpha[key.frame])
@@ -156,7 +177,7 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         let bounds = NSRect(origin: .zero, size: size)
         cg.clear(bounds)
         cg.saveGState()
-        if key.highContrast {
+        if badge {
             cg.setFillColor(NSColor.black.cgColor)
             cg.addPath(CGPath(roundedRect: bounds, cornerWidth: 4, cornerHeight: 4, transform: nil))
             cg.fillPath()
@@ -176,7 +197,7 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
         } else {
             glyph?.draw(in: ink)
         }
-        if key.highContrast { cg.endTransparencyLayer() }
+        if badge { cg.endTransparencyLayer() }
         cg.restoreGState()
         NSGraphicsContext.restoreGraphicsState()
         bitmap.size = size
