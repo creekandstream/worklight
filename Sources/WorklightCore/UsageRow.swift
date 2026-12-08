@@ -39,10 +39,6 @@ public enum UsageReading {
                 return UsageRow(text: "Reset since last check",
                                 tooltip: "\(period.title) window reset at \(reset); no newer Codex reading since \(observed)")
             }
-            if now - usage.at > 300 {
-                return UsageRow(text: "as of \(observed)", remaining: window.remaining, dimmed: true,
-                                tooltip: "Last reading \(observed); resets \(reset)")
-            }
             return UsageRow(text: "resets \(reset)", remaining: window.remaining)
         }
     }
@@ -58,6 +54,5 @@ public enum UsagePeriod: Int, CaseIterable {
 public struct UsageRow: Equatable {
     public let text: String
     public var remaining: Int? = nil
-    public var dimmed = false
     public var tooltip: String? = nil
 }

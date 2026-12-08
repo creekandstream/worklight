@@ -21,18 +21,23 @@ func checkCurrentUsageRow() throws {
     let snapshot = try reading()
     let now = observed + 300
     let row = snapshot.row(.fiveHour, now: now, timeZone: eastern)
-    try check(row.remaining == 83 && !row.dimmed && row.text == "resets 1:25 PM", "fresh reading at the 300-second boundary")
+    try check(row.remaining == 83 && row.text == "resets 1:25 PM", "current 5-hour window")
     try check(snapshot.updated(now: now) == "updated 5m ago", "snapshot age")
+    try check(snapshot.row(.fiveHour, now: observed + 600, timeZone: eastern) == row,
+              "current 5-hour window still shows its allowance and reset after ten minutes")
+    let oldWeekly = snapshot.row(.weekly, now: observed + 3600, timeZone: eastern)
+    try check(oldWeekly.remaining == 9 && oldWeekly.text == "resets Thu 3:17 AM" && oldWeekly.tooltip == nil,
+              "current weekly window still shows its allowance and reset after an hour")
 }
 
 func checkResetUsageRow() throws {
     let snapshot = try reading()
     let now = observed + 698
     let reset = snapshot.row(.fiveHour, now: now, timeZone: eastern)
-    try check(reset.remaining == nil && !reset.dimmed && reset.text == "Reset since last check", "expired at reset boundary")
+    try check(reset.remaining == nil && reset.text == "Reset since last check", "expired at reset boundary")
     try check(reset.tooltip == "5-hour window reset at 1:25 PM; no newer Codex reading since 1:14 PM", "reset tooltip")
     let weekly = snapshot.row(.weekly, now: now, timeZone: eastern)
-    try check(weekly.remaining == 9 && weekly.dimmed && weekly.text == "as of 1:14 PM", "weekly window remains current")
+    try check(weekly.remaining == 9 && weekly.text == "resets Thu 3:17 AM", "weekly window remains current")
 }
 
 func checkNotStartedUsageRow() throws {
@@ -67,15 +72,4 @@ func checkUnknownUsageRows() throws {
     try Data((line + "\n").utf8).write(to: root.appendingPathComponent("rollout-fixture.jsonl"))
     try expect("No usable Codex rate-limit record")
     try expect("No usable Codex rate-limit record")
-}
-
-func checkDimmedUsageRows() throws {
-    let snapshot = try reading()
-    let now = observed + 301
-    for period in UsagePeriod.allCases {
-        let row = snapshot.row(period, now: now, timeZone: eastern)
-        let reset = period == .fiveHour ? "1:25 PM" : "Thu 3:17 AM"
-        try check(row.remaining != nil && row.dimmed && row.text == "as of 1:14 PM", "stale \(period.title) reading")
-        try check(row.tooltip == "Last reading 1:14 PM; resets \(reset)", "stale \(period.title) tooltip")
-    }
 }

@@ -18,6 +18,5 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "reset Codex usage row", run: checkResetUsageRow),
     RegisteredCheck(name: "not started Codex usage row", run: checkNotStartedUsageRow),
     RegisteredCheck(name: "unknown Codex usage rows and read reasons", run: checkUnknownUsageRows),
-    RegisteredCheck(name: "dimmed Codex usage rows", run: checkDimmedUsageRows),
     RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),
 ]

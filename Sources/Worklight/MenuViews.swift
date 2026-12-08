@@ -167,14 +167,13 @@ final class UsageMenuView: NSView {
                     secondary.setStroke()
                     track.stroke()
                 }
-                let readingColor: NSColor = window.row.dimmed ? .tertiaryLabelColor : .labelColor
                 if remaining > 0 {
                     let fill = NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(remaining) / 100, height: bar.height)
-                    readingColor.setFill()
+                    NSColor.labelColor.setFill()
                     NSBezierPath(roundedRect: fill, xRadius: min(3.5, fill.width / 2), yRadius: 3.5).fill()
                 }
                 drawMenuText("\(remaining)%", in: NSRect(x: bar.maxX + 6, y: y, width: 34, height: 17),
-                             font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: readingColor)
+                             font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: .labelColor)
             }
             let textLeft = window.row.remaining == nil ? inset + 58 : right - 116
             drawMenuText(window.row.text, in: NSRect(x: textLeft, y: y, width: right - textLeft, height: 17),
