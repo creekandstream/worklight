@@ -14,5 +14,10 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "exited, reused, live, unknown and missing owners, and preserved Done rows", run: Checks.processOwners),
     RegisteredCheck(name: "Done acknowledgement, split pill counts and provider mark order", run: Checks.statusPills),
     RegisteredCheck(name: "evidence and fallback for six adapters", run: Checks.adapters),
-    RegisteredCheck(name: "append, rotation, local usage and hook cache", run: Checks.disk),
+    RegisteredCheck(name: "current Codex usage row", run: checkCurrentUsageRow),
+    RegisteredCheck(name: "reset Codex usage row", run: checkResetUsageRow),
+    RegisteredCheck(name: "not started Codex usage row", run: checkNotStartedUsageRow),
+    RegisteredCheck(name: "unknown Codex usage rows and read reasons", run: checkUnknownUsageRows),
+    RegisteredCheck(name: "dimmed Codex usage rows", run: checkDimmedUsageRows),
+    RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),
 ]

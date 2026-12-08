@@ -28,7 +28,7 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 
 - **Menu bar status.** The light shows your highest-priority session at a glance. Needs you takes priority over Working, Done, and Available.
 - **Session rows.** Each row shows the project, the agent's icon, and its state, with an optional elapsed timer.
-- **Codex usage.** See the most recent remaining allowance and reset time for the 5-hour and weekly windows. Each reading clears at its reset time until a newer one appears.
+- **Codex usage.** See the most recent remaining allowance and reset time for the 5-hour and weekly windows. Older readings are dimmed, and expired windows show “Reset since last check.”
 - **Options.** Adjust sounds, notifications, quiet hours, timers, state colors, and how long completed sessions stay visible.
 
 <p align="center">
@@ -97,7 +97,7 @@ Yes, with one caveat. Worklight reads Codex CLI and Grok Build task events direc
 
 **Where does Codex usage come from?**
 
-Worklight reads the latest usable rate-limit record from your local Codex rollouts. Each window's reading expires at its reset time until a newer record appears.
+Worklight reads the latest usable rate-limit record from your local Codex rollouts. Current windows show the last observed allowance and reset time, readings older than five minutes are dimmed and labeled with the reading time, and expired windows show “Reset since last check.” A window missing from the snapshot shows “Not started,” and a read problem shows “—” with the reason in the tooltip.
 
 ## License
 

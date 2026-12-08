@@ -20,8 +20,8 @@ final class Monitor {
     private var generation = 0
     private var busy = false, pending = false, initial = true, lastScan = Date.distantPast
     private var owners = [Owner: DispatchSourceProcess]()
-    private var usage: Usage?
-    var update: (([Alert], Usage?, Bool) -> Void)?
+    private var usage: UsageReading?
+    var update: (([Alert], UsageReading?, Bool) -> Void)?
     init(home: URL, demo: Bool) {
         fixture = demo ? FileManager.default.temporaryDirectory.appendingPathComponent("Worklight-" + UUID().uuidString) : nil
         reader = Reader(home: fixture ?? home)
@@ -61,7 +61,7 @@ final class Monitor {
             let now = Date().timeIntervalSince1970
             var events = scan ? self.reader.scan(now: now) : []
             events += self.presence(now)
-            let usage = self.reader.usage
+            let usage = self.reader.usageReading
             DispatchQueue.main.async {
                 let now = Date().timeIntervalSince1970
                 let quiet = quiet || revision != self.generation

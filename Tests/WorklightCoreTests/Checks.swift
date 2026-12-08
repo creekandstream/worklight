@@ -2,7 +2,7 @@ import Foundation
 import WorklightCore
 
 enum CheckError: Error { case failed(String, UInt) }
-private func check(_ condition: @autoclosure () throws -> Bool, _ message: String, line: UInt = #line) throws {
+func check(_ condition: @autoclosure () throws -> Bool, _ message: String, line: UInt = #line) throws {
     guard try condition() else { throw CheckError.failed(message, line) }
 }
 private func record(_ json: String) throws -> Record { try JSONDecoder().decode(Record.self, from: Data(json.utf8)) }
@@ -337,8 +337,10 @@ struct Checks {
         let signals = reader.scan(now: now)
         try check(signals.first?.id == "alpha" && signals.first?.project == "orchard", "rollout identity")
         try check(reader.scan(now: now).isEmpty, "append cursor deduplication")
-        try check(reader.usage?.window(300, now: now)?.remaining == 85 && reader.usage?.window(10080, now: now)?.remaining == 19, "remaining windows")
-        try check(reader.usage?.window(300, now: now+10) == nil, "expired usage")
+        try check(reader.usage?.window(300)?.remaining == 85 && reader.usage?.window(10080)?.remaining == 19, "remaining windows")
+        try check(reader.scan(now: now + 10).isEmpty, "unchanged rollout at reset")
+        let expired = reader.usage?.window(300)
+        try check(expired?.remaining == 85 && expired?.resets_at == Double(Int(now) + 10), "expired usage retains its last stored values")
         try Data((meta + "\n" + start + "\n").utf8).write(to: url, options: .atomic)
         try check(reader.scan(now: now).first?.event == .start, "rotation")
         let dir = reader.roots[1].appendingPathComponent("repo/session")

@@ -2,6 +2,7 @@ import Foundation
 
 private final class Cursor {
     var offset: UInt64 = 0, tail = Data(), skipping = false, context = Context()
+    var sawTokenCount = false
     let inode: UInt64
     init(_ inode: UInt64) { self.inode = inode }
 
@@ -29,6 +30,7 @@ private struct Summary: Decodable {
 public final class Reader {
     public let roots: [URL]
     public private(set) var usage: Usage?
+    public private(set) var usageReading: UsageReading?
     private let fm = FileManager.default, decoder = JSONDecoder()
     private var cursors = [URL: Cursor]()
     private var hookVersions = [URL: Date]()
@@ -43,9 +45,30 @@ public final class Reader {
     public func scan(now: Double) -> [Signal] {
         var signals = [Signal]()
         var discovered = Set<URL>()
+        var usageProblem: UsageProblem?
         for (index, root) in roots.enumerated() {
+            if index == 0 {
+                do {
+                    let attributes = try fm.attributesOfItem(atPath: root.path)
+                    guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+                        usageProblem = .unreadableFolder
+                        continue
+                    }
+                } catch {
+                    let error = error as NSError
+                    usageProblem = error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError
+                        ? .missingFolder : .unreadableFolder
+                    continue
+                }
+            }
             guard let entries = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey],
-                                              options: [.skipsHiddenFiles]) else { continue }
+                                              options: [.skipsHiddenFiles], errorHandler: { _, _ in
+                if index == 0 { usageProblem = .unreadableFolder }
+                return true
+            }) else {
+                if index == 0 { usageProblem = .unreadableFolder }
+                continue
+            }
             var files = [(URL, Date)]()
             for case let url as URL in entries {
                 let name = url.lastPathComponent
@@ -71,6 +94,15 @@ public final class Reader {
             }
         }
         cursors = cursors.filter { discovered.contains($0.key) }
+        if let usage = usage {
+            usageReading = .snapshot(usage)
+        } else if let problem = usageProblem {
+            usageReading = .problem(problem)
+        } else if cursors.values.contains(where: \.sawTokenCount) {
+            usageReading = .problem(.noUsableRecord)
+        } else {
+            usageReading = nil
+        }
         hookVersions = hookVersions.filter { discovered.contains($0.key) }
         hookTimes = hookTimes.filter { discovered.contains($0.key) }
         // Stable source order for records sharing a timestamp.
@@ -123,7 +155,11 @@ public final class Reader {
                 guard let chunk = try handle.read(upToCount: Int(min(size - cursor.offset, 65536))), !chunk.isEmpty else { break }
                 cursor.offset += UInt64(chunk.count)
                 autoreleasepool { cursor.consume(chunk) { line in
-                    guard let r = try? decoder.decode(Record.self, from: line), let stamp = r.timestamp ?? r.ts,
+                    guard let r = try? decoder.decode(Record.self, from: line) else { return }
+                    if agent == .codex, r.type == "event_msg", r.payload?.type == "token_count" {
+                        cursor.sawTokenCount = true
+                    }
+                    guard let stamp = r.timestamp ?? r.ts,
                           (agent == .codex ? r.type == "session_meta" || r.type == "event_msg" : true),
                           let date = fractional.date(from: stamp) ?? iso.date(from: stamp) else { return }
                     let at = date.timeIntervalSince1970

@@ -36,13 +36,13 @@ public struct Usage {
         guard record.type == "event_msg", record.payload?.type == "token_count",
               let limits = record.payload?.rate_limits, limits.limit_id == nil || limits.limit_id == "codex" else { return nil }
         windows = [limits.primary, limits.secondary].compactMap { $0 }.filter {
-            [300, 10080].contains($0.window_minutes) && (0...100).contains($0.used_percent) && $0.resets_at > at
+            [300, 10080].contains($0.window_minutes) && (0...100).contains($0.used_percent) && $0.resets_at > 0
         }
         guard !windows.isEmpty else { return nil }
         self.at = at
     }
-    public func window(_ minutes: Int, now: Double) -> Window? {
-        windows.first { $0.window_minutes == minutes && $0.resets_at > now }
+    public func window(_ minutes: Int) -> Window? {
+        windows.first { $0.window_minutes == minutes }
     }
 }
 

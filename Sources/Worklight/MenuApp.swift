@@ -7,12 +7,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let menu = NSMenu()
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
-    private var usage: Usage?, animation: Timer?, frame = 0
+    private var usage: UsageReading?, animation: Timer?, frame = 0
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
     private let emptySessions = NSMenuItem(title: "No active sessions", action: nil, keyEquivalent: "")
-    private var usageItems: (unavailable: NSMenuItem, details: NSMenuItem)?
+    private var usageItem: NSMenuItem?
+    private var usageSeparator = NSMenuItem.separator()
     private weak var highlightedView: NSView?
     private var center: UNUserNotificationCenter?
     private var glyphs: [GlyphKey: NSImage] = [:]
@@ -117,13 +118,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         menu.removeAllItems()
         sessionItems.removeAll()
         menu.addItem(emptySessions)
-        usageItems = nil
+        usageItem = nil
         if showUsage {
-            menu.addItem(.separator())
-            let unavailable = menu.addItem(withTitle: "Usage unavailable", action: nil, keyEquivalent: "")
+            usageSeparator = .separator()
+            menu.addItem(usageSeparator)
             let details = menu.addItem(withTitle: "Codex usage", action: nil, keyEquivalent: "")
             details.view = UsageMenuView(frame: .zero)
-            usageItems = (unavailable, details)
+            usageItem = details
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = options
@@ -182,10 +183,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         }
     }
     private func refreshUsage(now: Double) {
-        guard let items = usageItems, let view = items.details.view as? UsageMenuView else { return }
-        let available = view.update(usage, now: now)
-        if items.unavailable.isHidden != available { items.unavailable.isHidden = available }
-        if items.details.isHidden == available { items.details.isHidden = !available }
+        guard let item = usageItem, let view = item.view as? UsageMenuView else { return }
+        let hidden = usage == nil
+        if usageSeparator.isHidden != hidden { usageSeparator.isHidden = hidden }
+        if item.isHidden != hidden { item.isHidden = hidden }
+        if let usage = usage { view.update(usage, now: now) }
     }
     @objc private func openRow(_ item: NSMenuItem) {
         guard let r = item.representedObject as? Row else { return }

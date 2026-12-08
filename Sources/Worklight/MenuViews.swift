@@ -115,10 +115,8 @@ final class SessionMenuView: NSView {
 }
 
 final class UsageMenuView: NSView {
-    private static let time = DateFormatter()
-    private static let weekdayTime = DateFormatter()
     private var updated = ""
-    private var windows: [(name: String, remaining: Int?, reset: String)] = []
+    private var windows: [(name: String, row: UsageRow)] = []
 
     override init(frame: NSRect) {
         super.init(frame: NSRect(x: 0, y: 0, width: itemWidth, height: 62))
@@ -128,27 +126,19 @@ final class UsageMenuView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    // Returns whether any usage window is current.
-    func update(_ usage: Usage?, now: Double) -> Bool {
-        let limits = [(300, "5-hour"), (10080, "Weekly")].map { ($1, usage?.window($0, now: now)) }
-        guard let usage = usage, limits.contains(where: { $0.1 != nil }) else { return false }
-        updated = "updated \(elapsed(now - usage.at)) ago"
-        Self.time.setLocalizedDateFormatFromTemplate("jm")
-        Self.weekdayTime.setLocalizedDateFormatFromTemplate("EEEjm")
-        windows = limits.map { name, window in
-            guard let window = window else { return (name, nil, "Unavailable") }
-            let date = Date(timeIntervalSince1970: window.resets_at)
-            let sameDay = Calendar.current.isDate(date, inSameDayAs: Date(timeIntervalSince1970: now))
-            let time = (sameDay ? Self.time : Self.weekdayTime).string(from: date)
-            return (name, window.remaining, "resets \(time)")
+    func update(_ usage: UsageReading, now: Double) {
+        updated = usage.updated(now: now) ?? ""
+        windows = UsagePeriod.allCases.map { ($0.title, usage.row($0, now: now)) }
+        let tips = windows.compactMap { $0.row.tooltip }
+        toolTip = tips.isEmpty ? nil : tips.joined(separator: "\n")
+        let details = windows.map { name, row in
+            let percent = row.remaining.map { "\($0)% remaining, " } ?? ""
+            let reason = row.tooltip.map { ", \($0)" } ?? ""
+            return "\(name), \(percent)\(row.text)\(reason)"
         }
-        let details = windows.map { window in
-            let percent = window.remaining.map { "\($0)% remaining, " } ?? ""
-            return "\(window.name), \(percent)\(window.reset)"
-        }
-        setAccessibilityLabel((["Codex usage", updated] + details).joined(separator: ", "))
+        let heading = updated.isEmpty ? ["Codex usage"] : ["Codex usage", updated]
+        setAccessibilityLabel((heading + details).joined(separator: ", "))
         needsDisplay = true
-        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -168,7 +158,7 @@ final class UsageMenuView: NSView {
         for (index, window) in windows.enumerated() {
             let y = CGFloat(23 - index * 18)
             drawMenuText(window.name, in: NSRect(x: inset, y: y, width: 56, height: 17), font: font, color: secondary)
-            if let remaining = window.remaining {
+            if let remaining = window.row.remaining {
                 let bar = NSRect(x: inset + 58, y: y + 5, width: 76, height: 7)
                 let track = NSBezierPath(roundedRect: bar, xRadius: 3.5, yRadius: 3.5)
                 NSColor.tertiaryLabelColor.setFill()
@@ -177,15 +167,17 @@ final class UsageMenuView: NSView {
                     secondary.setStroke()
                     track.stroke()
                 }
+                let readingColor: NSColor = window.row.dimmed ? .tertiaryLabelColor : .labelColor
                 if remaining > 0 {
                     let fill = NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(remaining) / 100, height: bar.height)
-                    NSColor.labelColor.setFill()
+                    readingColor.setFill()
                     NSBezierPath(roundedRect: fill, xRadius: min(3.5, fill.width / 2), yRadius: 3.5).fill()
                 }
                 drawMenuText("\(remaining)%", in: NSRect(x: bar.maxX + 6, y: y, width: 34, height: 17),
-                             font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: .labelColor)
+                             font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: readingColor)
             }
-            drawMenuText(window.reset, in: NSRect(x: right - 116, y: y, width: 116, height: 17),
+            let textLeft = window.row.remaining == nil ? inset + 58 : right - 116
+            drawMenuText(window.row.text, in: NSRect(x: textLeft, y: y, width: right - textLeft, height: 17),
                          font: font, color: secondary, alignment: .right)
         }
     }
@@ -434,7 +426,7 @@ func writeMenuSheets(in directory: URL) throws {
         return view
     }
     let usageView = UsageMenuView(frame: .zero)
-    guard usageView.update(usage, now: now) else { throw MenuSheetError.fixture }
+    usageView.update(.snapshot(usage), now: now)
     let views: [NSView] = rows.map { $0 } + [usageView]
     let width = ceil(views.map { $0.bounds.width }.max() ?? 0)
     guard (1...320).contains(width) else { throw MenuSheetError.width(width) }
@@ -466,7 +458,7 @@ func writeMenuSheets(in directory: URL) throws {
             ("5-hour", NSRect(x: 14, y: 23, width: 56, height: 17), 0.3),
             ("Weekly", NSRect(x: 14, y: 5, width: 56, height: 17), 0.3),
             ("resets", NSRect(x: 182, y: 23, width: 116, height: 17), 0.3),
-            ("Unavailable", NSRect(x: 182, y: 5, width: 116, height: 17), 0.3),
+            ("Not started", NSRect(x: 182, y: 5, width: 116, height: 17), 0.3),
             ("usage percentage", NSRect(x: 154, y: 23, width: 28, height: 17), 0.35),
             ("usage track", NSRect(x: 126, y: 30, width: 18, height: 3), 0.15)
         ])
