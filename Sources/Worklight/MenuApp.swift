@@ -7,6 +7,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let menu = NSMenu()
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
+    private let keepAwake = KeepAwakeController(power: SystemPowerAssertions())
     private var usage: UsageReading?, animation: Timer?, frame = 0
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
@@ -33,7 +34,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         logStatus("created status item")
         menu.delegate = self
         status?.menu = menu
-        settings.changed = { [weak self] in self?.refresh() }
+        settings.changed = { [weak self] in self?.refresh(updatePower: true) }
         if !demo && Bundle.main.bundleIdentifier != nil {
             settings.reconcileLoginAtLaunch()
             center = UNUserNotificationCenter.current()
@@ -49,13 +50,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             for alert in alerts where rows.contains(where: { $0.id == alert.id && $0.agent == alert.agent && $0.state == alert.state }) {
                 self.deliver(alert)
             }
-            self.refresh(updateMenu: self.menuTimer != nil)
+            self.refresh(updateMenu: self.menuTimer != nil, updatePower: true)
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
-        refresh(); monitor.start()
+        refresh(updatePower: true); monitor.start()
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        keepAwake.update(mode: .off, working: false, now: ProcessInfo.processInfo.systemUptime, quit: true)
     }
     @objc private func woke() {
-        monitor.model.expire(at: Date().timeIntervalSince1970); refresh(); monitor.wake()
+        monitor.model.expire(at: Date().timeIntervalSince1970); refresh(updatePower: true); monitor.wake()
     }
     private func glyph(for key: GlyphKey) -> NSImage {
         if let image = glyphs[key] { return image }
@@ -69,11 +73,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         FileHandle.standardError.write(Data("Worklight status: \(change())\n".utf8))
     }
 
-    private func refresh(updateMenu: Bool = false) {
-        guard let button = status?.button else { return }
+    private func refresh(updateMenu: Bool = false, updatePower: Bool = false) {
         monitor.model.options = settings.model
         let now = Date().timeIntervalSince1970
         let display = monitor.model.display(at: now, doneSeenAt: doneSeenAt)
+        if updatePower { updateKeepAwake(rows: display.rows) }
+        guard let button = status?.button else { return }
         if updateMenu {
             refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
                         tint: settings.rowTint)
@@ -108,10 +113,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menuTimer == nil else { return }
-        rebuildMenu(showUsage: settings.defaults.bool(forKey: "usage"), options: settings.menu())
         let now = Date().timeIntervalSince1970
-        refreshMenu(rows: monitor.model.display(at: now).rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
-                    tint: settings.rowTint)
+        monitor.checkOwners(at: now)
+        let rows = monitor.model.display(at: now).rows
+        updateKeepAwake(rows: rows)
+        rebuildMenu(showUsage: settings.defaults.bool(forKey: "usage"),
+                    options: settings.menu(keepAwakeActive: keepAwake.isActive))
+        refreshMenu(rows: rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"), tint: settings.rowTint)
+    }
+
+    private func updateKeepAwake(rows: [Row]) {
+        keepAwake.update(mode: settings.keepAwakeMode, working: rows.contains { $0.state == .working },
+                         now: ProcessInfo.processInfo.systemUptime)
     }
 
     private func rebuildMenu(showUsage: Bool, options: NSMenu) {
@@ -133,7 +146,6 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     func menuWillOpen(_ menu: NSMenu) {
         let now = Date().timeIntervalSince1970
         doneSeenAt = now
-        monitor.checkOwners(at: now)
         refresh(updateMenu: true)
         menuTimer?.invalidate()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in

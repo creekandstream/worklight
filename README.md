@@ -29,7 +29,7 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 - **Menu bar status.** The light shows your highest-priority session at a glance. Needs you takes priority over Working, Done, and Available.
 - **Session rows.** Each row shows the project, the agent's icon, and its state, with an optional elapsed timer.
 - **Codex usage.** See the most recent remaining allowance and reset time for the 5-hour and weekly windows. Current windows show those values regardless of age, and the header shows how long ago the reading was taken. Expired windows show “Reset since last check.”
-- **Options.** Adjust sounds, notifications, quiet hours, timers, state colors, and how long completed sessions stay visible.
+- **Options.** Adjust sounds, notifications, quiet hours, timers, state colors, and how long completed sessions stay visible. Under **Keep Mac awake**, choose **Off** (default), **While agents are working**, or **Always**. The screen can still sleep. In working mode, the Mac stays awake for 60 seconds after the last working session ends.
 
 <p align="center">
   <img src="docs/images/menu-options-2x.png" alt="Worklight Options menu: timers, Codex usage, sounds, quiet hours, colors, start at login, and Check for Updates" width="480">

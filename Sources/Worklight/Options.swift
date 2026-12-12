@@ -56,8 +56,12 @@ final class Settings: NSObject {
         self.soundPlayer = soundPlayer
         super.init()
         defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
-                                     "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420])
+                                     "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420,
+                                     KeepAwakeMode.defaultsKey: KeepAwakeMode.off.rawValue])
         migrateColors()
+    }
+    var keepAwakeMode: KeepAwakeMode {
+        defaults.string(forKey: KeepAwakeMode.defaultsKey).flatMap(KeepAwakeMode.init(rawValue:)) ?? .off
     }
     private func migrateColors() {
         let migrationKey = "statePaletteMigrated"
@@ -108,16 +112,17 @@ final class Settings: NSObject {
         i.state = defaults.bool(forKey: key) ? .on : .off; menu.addItem(i)
     }
     private func choices(_ menu: NSMenu, _ title: String, _ key: String, _ values: [(String, Any)],
-                         action: Selector = #selector(selectValue)) {
+                         selectedValue: Any? = nil, action: Selector = #selector(selectValue)) {
         let sub = NSMenu()
+        let selected = (selectedValue ?? defaults.object(forKey: key)) as? NSObject
         for (name, value) in values {
             let i = item(name, action, data: [key: value])
-            i.state = (defaults.object(forKey: key) as? NSObject)?.isEqual(value) == true ? .on : .off
+            i.state = selected?.isEqual(value) == true ? .on : .off
             sub.addItem(i)
         }
         menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = sub
     }
-    func menu() -> NSMenu {
+    func menu(keepAwakeActive: Bool = false) -> NSMenu {
         let m = NSMenu()
         toggle(m, "Show state timers", "timer"); toggle(m, "Show Codex usage", "usage")
         toggle(m, "Animate working agents", "animation")
@@ -139,6 +144,9 @@ final class Settings: NSObject {
         colors.addItem(item("Reset colors", #selector(resetColors)))
         m.addItem(withTitle: "Colors", action: nil, keyEquivalent: "").submenu = colors
         m.addItem(.separator())
+        choices(m, keepAwakeActive ? "Keep Mac awake (active)" : "Keep Mac awake", KeepAwakeMode.defaultsKey,
+                [("Off", KeepAwakeMode.off.rawValue), ("While agents are working", KeepAwakeMode.working.rawValue),
+                 ("Always", KeepAwakeMode.always.rawValue)], selectedValue: keepAwakeMode.rawValue)
         let login = item("Start at login", #selector(toggleLogin))
         login.state = defaults.bool(forKey: Self.loginKey) ? .on : .off
         m.addItem(login)
