@@ -97,8 +97,8 @@ playback_only() {
         /usr/bin/grep -Fq 'AudioServicesCreateSystemSoundID' .build/audio-references.txt &&
         /usr/bin/grep -Fq 'AudioToolbox.framework' .build/audio-references.txt || return 1
     local info="$app/Contents/Info.plist"
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == 1.2 ]] &&
-        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 3 ]] &&
+    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == 1.3 ]] &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 4 ]] &&
         ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
 }
 public_remote() {
