@@ -40,7 +40,7 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 - **Codex:** Task states are verified for the CLI. Click-through to the Codex desktop app has not been verified live.
 - **Grok Build:** Task states are verified from local session events. Approval timing has not been checked live yet.
 - **Claude Code:** Task states come from documented hooks and have not been verified live.
-- **Antigravity:** Local CLI hooks track model activity, explicit questions, and turn completion. Selecting a row opens Terminal.
+- **Antigravity CLI:** Local hooks track model activity, explicit questions, and turn completion. Selecting a row opens Terminal.
 - **Grok Bot, Claude Mac app, ChatGPT Mac app:** Each shows as Available while the app is open. The Claude Mac app's local Code hook handling follows its documentation and has not been verified live.
 
 The evidence behind each status is in the [detection notes](NOTES.md).
@@ -60,7 +60,7 @@ To run the build and automated checks, run `scripts/proof.sh`. Manual checks are
 
 ## Connect your agents
 
-Open Worklight from the menu bar and choose **Options → Connect agents**. Click **Codex**, **Claude Code**, **Grok Build**, or **Antigravity** to toggle its connection. A checkmark means the hooks are connected. Disabled rows show **Not installed** or **Couldn’t update config** in a tooltip.
+In Worklight 1.4, open **Options → Connect agents** and click **Codex**, **Claude Code**, **Grok Build**, or **Antigravity** to connect or disconnect its hooks. A checkmark means the hooks are connected. Disabled rows show **Not installed** or **Couldn’t update config** in a tooltip.
 
 On launch, Worklight automatically moves hooks from the repository checkout to the helper in `~/Library/Application Support/Worklight/`. The hooks keep working if you move or update the app.
 
@@ -94,6 +94,12 @@ Red means Working, orange means Needs you, and blue means Done. When nothing nee
 **Does Worklight support Codex, Claude Code, Grok, and Antigravity?**
 
 Worklight reads Codex CLI and Grok Build task events directly and uses documented hooks for Claude Code and Antigravity. Claude Code and Antigravity detection have been tested with fixtures. Grok Bot shows as Available while it is open.
+
+**How do I start Worklight at login?**
+
+Choose **Options → Start at login**. If macOS asks for approval, allow Worklight in **System Settings → General → Login Items** (called **Login Items & Extensions** on newer macOS versions). Choose **Start at login** again to remove the current registration.
+
+Worklight registers only when you turn the option on. An ad-hoc rebuild can have a new signing identity even at the same path. For local rebuilds, turn the option off in the old build before replacing it. If an older Worklight entry remains in Login Items, remove it before turning the option on again. Signing releases consistently with Developer ID gives macOS a stable identity across updates.
 
 **Where does Codex usage come from?**
 

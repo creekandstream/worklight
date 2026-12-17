@@ -261,16 +261,27 @@ struct Checks {
     }
 
     static func loginItem() throws {
-        let cases: [(LoginItemStatus, LoginItemAction, LoginItemAction, LoginItemAction)] = [
-            (.enabled, .migrate(true), .none, .unregister),
-            (.requiresApproval, .migrate(false), .register, .unregister),
-            (.inactive, .migrate(false), .register, .none)
-        ]
-        for (status, unset, enabled, disabled) in cases {
-            try check(reconcileLoginItem(savedChoice: nil, status: status) == unset, "migrate an unset choice")
-            try check(reconcileLoginItem(savedChoice: true, status: status) == enabled, "restore a saved on choice")
-            try check(reconcileLoginItem(savedChoice: false, status: status) == disabled, "honor a saved off choice")
+        for status in [LoginItemStatus.enabled, .requiresApproval] {
+            try check(reconcileLoginItem(savedChoice: nil, status: status) == .migrate(true),
+                      "preserve enabled or pending registration when migrating")
+            try check(reconcileLoginItem(savedChoice: true, status: status) == .none,
+                      "relaunch leaves enabled or pending registration alone")
+            try check(reconcileLoginItem(savedChoice: true, status: status, userInitiated: true) == .none,
+                      "repeated enable leaves enabled or pending registration alone")
+            try check(reconcileLoginItem(savedChoice: false, status: status) == .unregister,
+                      "a saved off choice removes enabled or pending registration")
+            try check(reconcileLoginItem(savedChoice: false, status: status, userInitiated: true) == .unregister,
+                      "explicit disable removes enabled or pending registration")
         }
+        try check(reconcileLoginItem(savedChoice: nil, status: .inactive) == .migrate(false),
+                  "migrate a fresh install with login disabled")
+        try check(reconcileLoginItem(savedChoice: true, status: .inactive) == .none,
+                  "a rebuild with no visible registration waits for explicit enable")
+        try check(reconcileLoginItem(savedChoice: true, status: .inactive, userInitiated: true) == .register,
+                  "explicit enable may register an inactive service")
+        try check(reconcileLoginItem(savedChoice: false, status: .inactive) == .none &&
+                  reconcileLoginItem(savedChoice: false, status: .inactive, userInitiated: true) == .none,
+                  "relaunch and repeated disable leave unregistered builds alone")
     }
 
     static func adapters() throws {

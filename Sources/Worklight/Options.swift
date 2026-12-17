@@ -160,8 +160,14 @@ final class Settings: NSObject, NSMenuDelegate {
         agents.delegate = self
         agents.autoenablesItems = false
         m.addItem(withTitle: agents.title, action: nil, keyEquivalent: "").submenu = agents
-        let login = item("Start at login", #selector(toggleLogin))
-        login.state = defaults.bool(forKey: Self.loginKey) ? .on : .off
+        let login = item("Start at login", #selector(toggleLogin(_:)))
+        switch SMAppService.mainApp.status {
+        case .enabled: login.state = .on
+        case .requiresApproval:
+            login.state = .mixed
+            login.toolTip = "Allow Worklight in System Settings → General → Login Items"
+        default: login.state = .off
+        }
         m.addItem(login)
         if !supportURL.isEmpty { m.addItem(item("Support Worklight", #selector(support))) }
         m.addItem(item("Check for Updates", #selector(checkForUpdates)))
@@ -242,38 +248,61 @@ final class Settings: NSObject, NSMenuDelegate {
     }
     @objc private func support() { if let url = URL(string: supportURL), !supportURL.isEmpty { NSWorkspace.shared.open(url) } }
     func reconcileLoginAtLaunch() {
-        // Read before registering the fallback so a missing preference can be migrated.
         let savedChoice = defaults.object(forKey: Self.loginKey) as? Bool
-        defaults.register(defaults: [Self.loginKey: false])
-        let service = SMAppService.mainApp
-        let status: LoginItemStatus
-        switch service.status {
-        case .enabled: status = .enabled
-        case .requiresApproval: status = .requiresApproval
-        default: status = .inactive
-        }
         do {
-            switch reconcileLoginItem(savedChoice: savedChoice, status: status) {
-            case .migrate(let enabled): defaults.set(enabled, forKey: Self.loginKey)
-            case .register: try service.register()
-            case .unregister: try service.unregister()
-            case .none: break
-            }
+            try reconcileLogin(savedChoice: savedChoice)
         } catch {
             NSLog("Worklight could not reconcile Start at Login: %@", error.localizedDescription)
         }
     }
 
-    @objc private func toggleLogin() {
-        let enabled = !defaults.bool(forKey: Self.loginKey)
-        defaults.set(enabled, forKey: Self.loginKey)
-        do {
-            let service = SMAppService.mainApp
-            if enabled {
+    private func loginItemStatus(_ service: SMAppService) -> LoginItemStatus {
+        switch service.status {
+        case .enabled: return .enabled
+        case .requiresApproval: return .requiresApproval
+        default: return .inactive
+        }
+    }
+
+    private func reconcileLogin(savedChoice: Bool?, userInitiated: Bool = false) throws {
+        let service = SMAppService.mainApp
+        let status = loginItemStatus(service)
+        switch reconcileLoginItem(savedChoice: savedChoice, status: status, userInitiated: userInitiated) {
+        case .migrate(let enabled):
+            defaults.set(enabled, forKey: Self.loginKey)
+        case .register:
+            if defaults.bool(forKey: Self.loginKey) {
+                try unregisterLoginItem(service)
+            }
+            guard !loginItemStatus(service).isRegistered else { return }
+            do {
                 try service.register()
-                if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-            } else {
-                try service.unregister()
+            } catch {
+                guard loginItemStatus(service).isRegistered else { throw error }
+            }
+        case .unregister:
+            try unregisterLoginItem(service)
+        case .none:
+            break
+        }
+    }
+
+    private func unregisterLoginItem(_ service: SMAppService) throws {
+        do {
+            try service.unregister()
+        } catch let error as NSError {
+            // The error domain constant is only available on newer SDKs.
+            guard error.domain == "SMAppServiceErrorDomain", error.code == kSMErrorJobNotFound else { throw error }
+        }
+    }
+
+    @objc private func toggleLogin(_ sender: NSMenuItem) {
+        let enabled = sender.state == .off
+        do {
+            try reconcileLogin(savedChoice: enabled, userInitiated: true)
+            defaults.set(enabled, forKey: Self.loginKey)
+            if enabled && SMAppService.mainApp.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
             }
         } catch {
             NSAlert(error: error).runModal()
