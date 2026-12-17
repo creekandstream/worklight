@@ -52,10 +52,11 @@ final class Settings: NSObject, NSMenuDelegate {
     private var editingColor: State?
     private let updates = UpdateCheck()
     private let connections: AgentConnections
+    private var connectionErrors: Set<HookProvider> = []
 
     private struct ConnectionAction {
         let provider: HookProvider
-        let change: HookChange?
+        let change: HookChange
     }
     init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = SystemSoundPlayer().play,
          connections: AgentConnections = AgentConnections()) {
@@ -157,6 +158,7 @@ final class Settings: NSObject, NSMenuDelegate {
                  ("Always", KeepAwakeMode.always.rawValue)], selectedValue: keepAwakeMode.rawValue)
         let agents = NSMenu(title: "Connect agents")
         agents.delegate = self
+        agents.autoenablesItems = false
         m.addItem(withTitle: agents.title, action: nil, keyEquivalent: "").submenu = agents
         let login = item("Start at login", #selector(toggleLogin))
         login.state = defaults.bool(forKey: Self.loginKey) ? .on : .off
@@ -167,49 +169,39 @@ final class Settings: NSObject, NSMenuDelegate {
         m.addItem(withTitle: "Quit Worklight", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
+    func migrateConnectionsAtLaunch() {
+        connections.migrateAtLaunch()
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         for provider in HookProvider.allCases {
             let name = provider.agent.rawValue
-            do {
-                let status = try connections.status(provider)
-                let title = "\(name) · \(status.rawValue)"
-                switch status {
-                case .notFound:
-                    menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-                case .notConnected:
-                    menu.addItem(connectionItem(title + " · Connect", provider, .install))
-                case .connected:
-                    menu.addItem(connectionItem(title + " · Disconnect", provider, .remove))
-                case .legacy:
-                    menu.addItem(connectionItem(title + " · Switch", provider, .install))
-                    menu.addItem(connectionItem("Disconnect \(name)", provider, .remove))
-                }
-            } catch {
-                menu.addItem(connectionItem("\(name) · Configuration error", provider, nil))
+            let status = try? connections.status(provider)
+            switch status {
+            case .connected, .notConnected:
+                let connected = status == .connected
+                let action = ConnectionAction(provider: provider, change: connected ? .remove : .install)
+                let row = item(name, #selector(changeConnection), data: action)
+                row.state = connected ? .on : .off
+                if connectionErrors.contains(provider) { row.toolTip = "Couldn’t update config" }
+                menu.addItem(row)
+            case .notFound, .legacy, nil:
+                let row = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                row.isEnabled = false
+                row.toolTip = status == .notFound ? "Not installed" : "Couldn’t update config"
+                menu.addItem(row)
             }
         }
-    }
-
-    private func connectionItem(_ title: String, _ provider: HookProvider, _ change: HookChange?) -> NSMenuItem {
-        item(title, #selector(changeConnection), data: ConnectionAction(provider: provider, change: change))
     }
 
     @objc private func changeConnection(_ sender: NSMenuItem) {
         guard let action = sender.representedObject as? ConnectionAction else { return }
         do {
-            if let change = action.change {
-                try connections.change(action.provider, change)
-            } else {
-                _ = try connections.status(action.provider)
-            }
+            try connections.change(action.provider, action.change)
+            connectionErrors.remove(action.provider)
         } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Worklight couldn’t update \(action.provider.agent.rawValue) hooks"
-            alert.informativeText = error.localizedDescription
-            NSApp.activate(ignoringOtherApps: true)
-            alert.runModal()
+            connectionErrors.insert(action.provider)
         }
     }
 

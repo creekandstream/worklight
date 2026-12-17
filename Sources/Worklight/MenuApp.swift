@@ -35,6 +35,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         menu.delegate = self
         status?.menu = menu
         settings.changed = { [weak self] in self?.refresh(updatePower: true) }
+        if !demo { settings.migrateConnectionsAtLaunch() }
         if !demo && Bundle.main.bundleIdentifier != nil {
             settings.reconcileLoginAtLaunch()
             center = UNUserNotificationCenter.current()

@@ -8,7 +8,7 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "state palette and saved-color migration", run: checkStateColors),
     RegisteredCheck(name: "sound selection plays immediately and passive settings are silent", run: checkSoundSelection),
     RegisteredCheck(name: "registered Funk default preserves a saved Done sound", run: checkDoneSoundDefault),
-    RegisteredCheck(name: "Connect agents menu detects missing CLIs and connects and disconnects each provider", run: checkAgentConnectionsMenu),
+    RegisteredCheck(name: "Connect agents menu states, idempotent toggles, and safe launch migration", run: checkAgentConnectionsMenu),
     RegisteredCheck(name: "keep-awake preference and menu choices", run: checkKeepAwakePersistence),
     RegisteredCheck(name: "keep-awake Off", run: checkKeepAwakeOff),
     RegisteredCheck(name: "keep-awake Always", run: checkKeepAwakeAlways),

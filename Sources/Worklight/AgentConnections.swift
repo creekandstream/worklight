@@ -87,14 +87,27 @@ struct AgentConnections {
         }
     }
 
+    func migrateAtLaunch() {
+        for provider in HookProvider.allCases {
+            // Check and replace under the same lock, without creating missing config directories.
+            // A failed migration is reflected by the unchanged config when the menu reads it.
+            try? withConfig(provider, exclusive: true) { config, url in
+                if config.hasLegacy {
+                    try config.change(.install, at: url, publishHelper: installHelper)
+                }
+            }
+        }
+    }
+
     private func withConfig<T>(_ provider: HookProvider, action: HookChange? = nil,
+                               exclusive: Bool = false,
                                _ body: (HookConfig, URL) throws -> T) throws -> T {
         let url = home.appendingPathComponent(provider.config)
         let folder = url.deletingLastPathComponent()
         func read() throws -> T { try body(HookConfig(provider: provider, helper: helper, url: url), url) }
         if action == .install { try HookFiles.createDirectory(folder) }
         if !files.fileExists(atPath: folder.path) { return try read() }
-        return try HookFiles.withLock(on: folder, exclusive: action != nil, read)
+        return try HookFiles.withLock(on: folder, exclusive: exclusive || action != nil, read)
     }
 
     private func isAvailable(_ provider: HookProvider) -> Bool {

@@ -19,3 +19,9 @@ Worklight uses the documented Antigravity hooks from a named Worklight group in 
 Open the Worklight menu and choose **Options → Connect agents → Antigravity · Not connected · Connect**. Reopen the menu to see **Antigravity · Connected · Disconnect**. Restart `agy` and use `/hooks` to verify the Worklight group. To remove the integration, click **Disconnect** and restart `agy` again. Worklight backs up existing hook files before editing them and preserves unrelated hooks.
 
 Code changes cover connection setup, receipt parsing, session states, menu presentation, and provider artwork. Tests exercise the menu and installed commands with a fake `agy` and a temporary home. Live turn and prompt timing on an authenticated `agy` session remains unverified.
+
+## Queue 15423 · Connect agents
+
+**Options → Connect agents** shows **Codex**, **Claude Code**, **Grok Build**, and **Antigravity**. Click an agent name to toggle its connection. A checked row is connected. Disabled, unchecked rows show **Not installed** or **Couldn’t update config** in a tooltip.
+
+Worklight migrates repository-based hooks silently at launch. It backs up the original config before replacing the hooks and preserves unrelated settings. Temporary-home checks cover toggle idempotency, successful migration, relaunch, failed helper installation, and malformed config.

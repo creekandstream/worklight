@@ -20,5 +20,5 @@
 - [ ] Grok Bot — open and quit the app, verifying “Available” at lowest priority and Open Grok Bot.
 - [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “Available” and Open ChatGPT.
 - [ ] Turn on mute, then quiet hours. Trigger a new wait during each and verify the row updates silently.
-- [ ] Click **Disconnect** on each connected row and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Antigravity `~/.gemini/config/hooks.json` against their timestamped sibling backups, preserving later edits and removing newly created files.
-- [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and reopen **Connect agents** to confirm each detected CLI shows **Not connected**.
+- [ ] Click each checked agent name under **Options → Connect agents** and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Antigravity `~/.gemini/config/hooks.json` against their timestamped sibling backups, preserving later edits and removing newly created files.
+- [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and reopen **Connect agents** to confirm each detected CLI appears unchecked.

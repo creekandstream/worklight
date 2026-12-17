@@ -60,11 +60,11 @@ To run the build and automated checks, run `scripts/proof.sh`. Manual checks are
 
 ## Connect your agents
 
-Open Worklight from the menu bar, choose **Options → Connect agents**, and click **Connect** on the row for Codex, Claude Code, Grok Build, or Antigravity. **Not found** means Worklight couldn’t find the CLI or its configuration directory. **Connected** rows offer **Disconnect**. Restart `agy` after connecting or disconnecting Antigravity, and use `/hooks` to confirm the change.
+Open Worklight from the menu bar and choose **Options → Connect agents**. Click **Codex**, **Claude Code**, **Grok Build**, or **Antigravity** to toggle its connection. A checkmark means the hooks are connected. Disabled rows show **Not installed** or **Couldn’t update config** in a tooltip.
 
-If a row says **Connected (legacy)**, click **Switch** to move its hooks from the repository checkout to the helper in `~/Library/Application Support/Worklight/`. The hooks keep working if you move or update the app.
+On launch, Worklight automatically moves hooks from the repository checkout to the helper in `~/Library/Application Support/Worklight/`. The hooks keep working if you move or update the app.
 
-Restart affected clients after connecting, switching, or disconnecting. In Codex, review hook trust with `/hooks`.
+Restart affected clients after a connection change. In Codex, review hook trust with `/hooks`.
 
 Codex rollouts and Grok Build session events also work with hooks disabled. Connected hooks report additional events, including approval prompts. Worklight backs up existing configuration before changing it and preserves unrelated settings.
 
