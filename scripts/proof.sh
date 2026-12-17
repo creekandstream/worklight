@@ -97,9 +97,13 @@ playback_only() {
         /usr/bin/grep -Fq 'AudioServicesCreateSystemSoundID' .build/audio-references.txt &&
         /usr/bin/grep -Fq 'AudioToolbox.framework' .build/audio-references.txt || return 1
     local info="$app/Contents/Info.plist"
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == 1.3 ]] &&
-        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 4 ]] &&
-        ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
+    ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
+}
+version_metadata() {
+    local info="$app/Contents/Info.plist" version=1.4
+    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == "$version" ]] &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 5 ]] &&
+        /usr/bin/grep -Fq "as? String ?? \"$version\"" Sources/Worklight/UpdateCheck.swift
 }
 public_remote() {
     local remotes urls url
@@ -142,7 +146,8 @@ else
     skip 'swift build -c release (SwiftPM needs the Xcode platform path; Command Line Tools only; covered by the swiftc bundle build)'
 fi
 check 'ad-hoc bundle, LSUIElement, host architecture and build time' bundle
-check 'playback-only source, binary, and version metadata' playback_only
+check 'playback-only source and binary' playback_only
+check 'bundle and update fallback version agree' version_metadata
 bundled_app_icon() {
     cmp Resources/AppIcon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" &&
         [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist") == AppIcon ]] || return 1
@@ -169,7 +174,7 @@ provider_checksums() (
 )
 bundled_provider_pngs() {
     local name pixels file
-    for name in codex claude grok grokbot; do
+    for name in codex claude grok grokbot gemini; do
         for pixels in 18 36 54; do
             file="$name-$pixels.png"
             cmp "Resources/ProviderIcons/$file" "$app/Contents/Resources/ProviderIcons/$file" || return 1
@@ -178,7 +183,7 @@ bundled_provider_pngs() {
     done
 }
 check 'provider asset checksums' provider_checksums
-check 'all twelve provider PNGs in the app bundle' bundled_provider_pngs
+check 'all fifteen provider PNGs in the app bundle' bundled_provider_pngs
 if [[ $has_platform_path == 1 ]]; then
     check 'swift test' swift test -j 2 --disable-sandbox --manifest-cache local
 else
@@ -199,7 +204,7 @@ menu_sheets() {
     local -a sheets
     sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png
         .build/pill-{running,needs-you,done}-{blue,black,light}.png .build/idle-{dark,light}{,-zoom}.png
-        .build/pill-{codex-grok-running,needs-you,done,claude-codex-grok}.png
+        .build/pill-{codex-grok-running,needs-you,done,claude-codex-grok,gemini}.png
         .build/split-{running-done,three,after-open}.png)
     rm -f "${sheets[@]}" || return 1
     if ! WORKLIGHT_DEBUG=1 "$bin" --menu-sheet .build 2>"$log" ||
@@ -229,7 +234,7 @@ no_status_button_tint() {
     [[ $result == 1 ]]
 }
 check 'status button tint source scan' no_status_button_tint
-check 'temporary HOME hook lifecycle' /usr/bin/python3 -IB scripts/test-hooks.py
+check 'temporary HOME hook lifecycle and Gemini states' /usr/bin/python3 -IB scripts/test-hooks.py "$bin"
 session_exit() {
     /usr/bin/python3 -IB - "$bin" <<'PY'
 import json
@@ -285,7 +290,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
     skip 'gitleaks working tree scan (gitleaks unavailable)'
 fi
-echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot). Grok Build approval timing awaits the live checklist."
+echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot), Gemini CLI. Grok Build approval timing awaits the live checklist."
 echo 'App: out/Worklight.app'
 echo 'open out/Worklight.app'
 echo 'Manual hook installation: scripts/hooks.sh install'

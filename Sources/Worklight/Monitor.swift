@@ -21,7 +21,8 @@ final class Monitor {
     private var busy = false, pending = false, initial = true, lastScan = Date.distantPast
     private var owners = [Owner: DispatchSourceProcess]()
     private var usage: UsageReading?
-    var update: (([Alert], UsageReading?, Bool) -> Void)?
+    private var geminiTokens: Int?
+    var update: (([Alert], UsageReading?, Int?, Bool) -> Void)?
     init(home: URL, demo: Bool) {
         fixture = demo ? FileManager.default.temporaryDirectory.appendingPathComponent("Worklight-" + UUID().uuidString) : nil
         reader = Reader(home: fixture ?? home)
@@ -62,6 +63,7 @@ final class Monitor {
             var events = scan ? self.reader.scan(now: now) : []
             events += self.presence(now)
             let usage = self.reader.usageReading
+            let geminiTokens = self.reader.geminiUsage?.tokens
             DispatchQueue.main.async {
                 let now = Date().timeIntervalSince1970
                 let quiet = quiet || revision != self.generation
@@ -69,7 +71,8 @@ final class Monitor {
                 self.model.expire(at: now)
                 self.syncOwners(at: now, recheck: false)
                 self.usage = usage
-                self.update?(alerts, usage, quiet)
+                self.geminiTokens = geminiTokens
+                self.update?(alerts, usage, geminiTokens, quiet)
                 self.busy = false
                 if self.pending { self.pending = false; self.refresh(files: true) }
             }
@@ -105,7 +108,7 @@ final class Monitor {
     private func ownerChanged(_ owner: Owner, liveness: ProcessLiveness) {
         guard owners[owner] != nil, model.removeExitedOwners([owner: liveness]) else { return }
         cancelUnusedOwners(at: Date().timeIntervalSince1970)
-        update?([], usage, false)
+        update?([], usage, geminiTokens, false)
     }
 
     private func cancelUnusedOwners(at now: Double) {

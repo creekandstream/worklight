@@ -124,7 +124,7 @@ final class Settings: NSObject {
     }
     func menu(keepAwakeActive: Bool = false) -> NSMenu {
         let m = NSMenu()
-        toggle(m, "Show state timers", "timer"); toggle(m, "Show Codex usage", "usage")
+        toggle(m, "Show state timers", "timer"); toggle(m, "Show usage", "usage")
         toggle(m, "Animate working agents", "animation")
         toggle(m, "High-contrast icon", "highContrast")
         choices(m, "Recently done", "recent", [5, 10, 15, 30, 60].map { ("\($0) minutes", $0) })

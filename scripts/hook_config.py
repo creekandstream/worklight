@@ -16,6 +16,8 @@ INTEGRATIONS = {
                "PostToolUseFailure", "PermissionDenied", "Notification:permission_prompt",
                "Notification:idle_prompt", "Stop", "StopFailure", "SessionEnd")),
     "grok": (".grok/hooks/worklight.json", ("UserPromptSubmit", "Notification:permission_prompt")),
+    "gemini": (".gemini/settings.json", ("SessionStart", "BeforeAgent", "BeforeModel",
+               "AfterTool", "Notification:ToolPermission", "AfterAgent", "SessionEnd")),
 }
 
 

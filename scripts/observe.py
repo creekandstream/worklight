@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import struct
 import sys
 import tempfile
@@ -34,7 +35,8 @@ def process_info(pid):
 def ancestry(integration):
     pid = os.getppid()
     host = owner = None
-    names = {"codex": ("codex",), "claude": ("claude",), "grok": ("grok", "grok-macos-x86_64")}
+    names = {"codex": ("codex",), "claude": ("claude",), "grok": ("grok", "grok-macos-x86_64"),
+             "gemini": ("gemini", "node")}
     seen = set()
     while pid > 1 and pid not in seen:
         seen.add(pid)
@@ -56,6 +58,42 @@ def ancestry(integration):
     return host, owner
 
 
+def gemini_tokens(transcript, session):
+    if not isinstance(transcript, str) or not transcript:
+        return None
+    try:
+        path = Path(transcript).resolve()
+        roots = [Path.home() / ".gemini/tmp", Path.home() / ".cache/.gemini/tmp"]
+        if (path.suffix != ".jsonl" or path.parent.name != "chats"
+                or not any(path.parent.parent.parent == root.resolve() for root in roots)
+                or not stat.S_ISREG(path.stat().st_mode)):
+            return None
+        with path.open("rb") as recording:
+            if json.loads(recording.readline(65536)).get("sessionId") != session:
+                return None
+            size = recording.seek(0, os.SEEK_END)
+            start = max(0, size - 262144)
+            recording.seek(start)
+            lines = recording.read(size - start).split(b"\n")
+        # Skip an incomplete first or last record when reading the tail.
+        if start:
+            lines = lines[1:]
+        for line in reversed(lines[:-1]):
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict) or record.get("type") != "gemini":
+                continue
+            tokens = record.get("tokens")
+            total = tokens.get("total") if isinstance(tokens, dict) else None
+            if type(total) is int and 0 < total <= 2**53 - 1:
+                return total
+    except (OSError, ValueError, AttributeError, RuntimeError):
+        pass  # An unavailable recording must not suppress the completion receipt.
+    return None
+
+
 def main():
     integration, expected, matcher = sys.argv[1:]
     payload = json.load(sys.stdin.buffer)
@@ -64,7 +102,7 @@ def main():
     session = payload.get("sessionId" if integration == "grok" else "session_id")
     if not isinstance(session, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]{0,127}", session):
         return
-    agent = {"codex": "Codex", "claude": "Claude Code", "grok": "Grok Build"}[integration]
+    agent = {"codex": "Codex", "claude": "Claude Code", "grok": "Grok Build", "gemini": "Gemini CLI"}[integration]
     host, owner = ancestry(integration)
     if integration == "claude" and host == "Claude":
         agent = "Claude Mac app"
@@ -73,6 +111,11 @@ def main():
         if matcher != (payload.get("notification_type") or payload.get("notificationType")):
             return
         event = matcher
+    if integration == "gemini" and event == "AfterAgent":
+        # v0.74.0 can dispatch AfterAgent with a placeholder when no response was produced.
+        response = payload.get("prompt_response")
+        if not isinstance(response, str) or not response.strip() or response == "[no response text]":
+            event = "NoResponse"
     project = Path(payload.get("cwd") or "").name[:160]
     stamp = time.time()
     if integration == "grok" and isinstance(payload.get("timestamp"), str):
@@ -80,6 +123,10 @@ def main():
         stamp = datetime.datetime.fromisoformat(payload["timestamp"].replace("Z", "+00:00")).timestamp()
     row = {"id": session, "agent": agent, "event": event, "project": project, "at": stamp,
            "desktop": host == "Codex", "owner": owner, "noBackground": payload.get("background_tasks") == []}
+    if integration == "gemini" and event == "AfterAgent":
+        total = gemini_tokens(payload.get("transcript_path"), session)
+        if total is not None:
+            row["totalTokens"] = total
     folder = Path.home() / "Library/Caches/Worklight/hooks"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     file = folder / (hashlib.sha256((agent + "/" + session).encode()).hexdigest() + ".json")

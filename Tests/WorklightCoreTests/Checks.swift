@@ -90,6 +90,12 @@ struct Checks {
         apply(.desktop, .presence, at: 17, id: "desktop")
         try check(statusProviders(in: model.display(at: 17).rows) == [.codex, .claude, .grok, .desktop, .dot],
                   "additional providers follow the preferred providers in raw-value order")
+        apply(.gemini, .start, at: 18, id: "first")
+        apply(.gemini, .start, at: 18, id: "second")
+        let withGemini = model.display(at: 18)
+        try check(withGemini.rows.filter { $0.id == "first" }.count == 2, "provider-scoped session IDs")
+        try check(withGemini.pills.first(where: { $0.state == .working })?.agents == [.codex, .grok, .gemini],
+                  "two Gemini sessions share one mark and keep provider order")
     }
 
     static func model() throws {
@@ -188,7 +194,9 @@ struct Checks {
     }
 
     private static func statusPresentation() throws {
-        let providerNames: [Agent: String] = [.codex: "codex", .claude: "claude", .grok: "grok", .bot: "grokbot"]
+        let providerNames: [Agent: String] = [
+            .codex: "codex", .claude: "claude", .grok: "grok", .bot: "grokbot", .gemini: "gemini"
+        ]
         for agent in Agent.allCases {
             try check(providerIconResourceName(for: agent) == providerNames[agent],
                       "\(agent.rawValue) maps to the expected provider resource or drawn glyph")
@@ -310,6 +318,12 @@ struct Checks {
                 try check(try read(#"{"type":"permission_resolved","tool_name":"fixture"}"#) == .resolved, "Grok resolution")
                 try check(try read(#"{"type":"turn_ended","outcome":"completed"}"#) == .completed, "Grok done")
                 try check(try read(#"{"type":"turn_ended","outcome":"cancelled"}"#) == .cancelled, "Grok cancellation")
+            case .gemini:
+                try check(try hook("SessionStart") == .cancelled && hook("BeforeAgent") == .start, "Gemini turn start")
+                try check(try hook("ToolPermission") == .approval && hook("AfterTool") == .progress, "Gemini approval")
+                try check(try hook("BeforeModel") == .progress && hook("AfterAgent") == .completed, "Gemini completion")
+                try check(try hook("SessionEnd") == .cancelled && hook("Notification") == nil, "Gemini exit and unrelated alert")
+                try check(try hook("NoResponse") == .cancelled, "Gemini turn without a response")
             }
         }
     }
@@ -352,5 +366,13 @@ struct Checks {
         let h = "[{\"agent\":\"Codex\",\"id\":\"alpha\",\"project\":\"orchard\",\"event\":\"PermissionRequest\",\"at\":\(now)}]"
         try Data(h.utf8).write(to: path)
         try check(reader.scan(now: now).first?.event == .approval && reader.scan(now: now).isEmpty, "hook ingestion")
+        let geminiPath = reader.roots[2].appendingPathComponent(String(repeating: "b", count: 64) + ".json")
+        let gemini = """
+        [{"agent":"Gemini CLI","id":"alpha","project":"orchard","event":"AfterAgent","at":\(now),"totalTokens":1234}]
+        """
+        try Data(gemini.utf8).write(to: geminiPath)
+        try check(reader.scan(now: now).first?.event == .completed && reader.geminiUsage?.tokens == 1234,
+                  "Gemini completion and offline usage ingestion")
+        try check(reader.scan(now: now).isEmpty && reader.geminiUsage?.at == now, "Gemini usage survives unchanged scans")
     }
 }

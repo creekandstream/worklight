@@ -54,6 +54,9 @@ private struct Glyph {
             line([(6, 12), (3, 9), (6, 6)])
             line([(7, 4), (11, 14)])
             line([(12, 12), (15, 9), (12, 6)])
+        case .gemini:
+            line([(9, 15), (11, 11), (14.5, 9), (11, 7), (9, 3),
+                  (7, 7), (3.5, 9), (7, 11), (9, 15)])
         case .bot:
             outline.appendRoundedRect(NSRect(x: 3.5, y: 3, width: 11, height: 10), xRadius: 2, yRadius: 2)
             line([(9, 13), (9, 15)])

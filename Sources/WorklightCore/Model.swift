@@ -3,6 +3,7 @@ import Foundation
 public enum Agent: String, Codable, CaseIterable {
     case codex = "Codex", claude = "Claude Code", grok = "Grok Build"
     case bot = "Grok Bot", desktop = "Claude Mac app", dot = "dot"
+    case gemini = "Gemini CLI"
 
     public var app: String {
         switch self {
@@ -70,6 +71,7 @@ public struct Row: Codable {
         }
     }
     public var target: String {
+        if agent == .gemini { return "Open Terminal" }
         if state != .open && validID(id) {
             switch agent {
             case .codex: return desktop ? "codex://threads/\(id)" : "codex resume \(id)"

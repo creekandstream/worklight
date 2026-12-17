@@ -4,7 +4,7 @@
 - [ ] Icon visible by eye on each display, idle, Available and Working; then with High-contrast icon on.
 - [ ] Confirm the menu bar icon is monochrome in idle and Available, and colored for Working (red), Done (blue), and Needs you (orange). Available rows still have green dots with the default colors.
 - [ ] In Options, confirm the version footer and choose Check for Updates. Verify the result appears and, when an update is available, Open Release Page opens the GitHub release in the default browser.
-- [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude and grok installed.
+- [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude, grok, and gemini installed.
 - [ ] Codex CLI — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
 - [ ] Open the menu while Codex works; the Working timer ticks every second.
 - [ ] Confirm “1 needs you”, the correct project and session first, and a single sound and notification through repeated refreshes.
@@ -16,8 +16,9 @@
 - [ ] Claude Code (unverified live) — on a supported installation, restart the client, confirm its loaded hooks from `~/.claude/settings.json`, then test allow, deny, continued Stop, final Stop, background work, cancellation and session resume.
 - [ ] Claude Mac app (unverified live) — repeat the Claude checks in local Desktop Code, verify desktop attribution and Open Claude, then compare ordinary Chat and cloud Code.
 - [ ] Grok Build — confirm the dedicated hook from `~/.grok/hooks/worklight.json` is loaded, compare a visible approval with an automatic decision, and verify resolve, completion, cancellation and exact resume with two sessions.
+- [ ] Gemini CLI (fixture-verified) — restart Gemini CLI after installing hooks. Use a disposable session to verify Working after a prompt, Needs you during a tool approval, Working after resolution, Done after a response, local token usage, and clearing on session exit.
 - [ ] Grok Bot — open and quit the app, verifying “Available” at lowest priority and Open Grok Bot.
 - [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “Available” and Open ChatGPT.
 - [ ] Turn on mute, then quiet hours. Trigger a new wait during each and verify the row updates silently.
-- [ ] Run `scripts/hooks.sh remove` and verify Codex hooks.json, Claude settings.json and Grok hooks/worklight.json against their timestamped sibling backups, preserving later edits and removing newly created files.
-- [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and run `scripts/hooks.sh status` to confirm all three are absent.
+- [ ] Run `scripts/hooks.sh remove` and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Gemini settings.json against their timestamped sibling backups, preserving later edits and removing newly created files.
+- [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and run `scripts/hooks.sh status` to confirm all four are absent.

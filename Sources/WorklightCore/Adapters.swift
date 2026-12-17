@@ -59,6 +59,7 @@ public struct Hook: Codable {
     public let owner: Owner?
     public let agent: Agent, id: String, project: String, event: String, at: Double
     public let noBackground: Bool?, desktop: Bool?
+    public let totalTokens: Int?
 }
 public struct Context {
     public var id = "", project = "", desktop = false
@@ -202,6 +203,24 @@ public struct GrokBuildAdapter: Adapter {
         }
     }
 }
+public struct GeminiAdapter: Adapter {
+    public let agent = Agent.gemini
+    public func read(_ input: Input, context c: inout Context, at: Double) -> Signal? {
+        if case .presence = input { return open(at) }
+        guard case .hook(let h) = input else { return nil }
+        let event: Evidence
+        switch h.event {
+        case "SessionStart", "SessionEnd", "NoResponse": event = .cancelled
+        case "BeforeAgent": event = .start
+        case "BeforeModel", "AfterTool": event = .progress
+        case "ToolPermission": event = .approval
+        case "AfterAgent": event = .completed
+        default: return nil
+        }
+        return signal(c, event, at)
+    }
+}
+
 public struct GrokBotAdapter: Adapter {
     public let agent = Agent.bot
     public func read(_ input: Input, context: inout Context, at: Double) -> Signal? {
@@ -224,6 +243,7 @@ public func adapter(_ agent: Agent) -> Adapter {
     case .grok: return GrokBuildAdapter()
     case .bot: return GrokBotAdapter()
     case .dot: return DotAdapter()
+    case .gemini: return GeminiAdapter()
     }
 }
 public func basename(_ path: String?) -> String {
