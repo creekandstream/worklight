@@ -90,12 +90,12 @@ struct Checks {
         apply(.desktop, .presence, at: 17, id: "desktop")
         try check(statusProviders(in: model.display(at: 17).rows) == [.codex, .claude, .grok, .desktop, .dot],
                   "additional providers follow the preferred providers in raw-value order")
-        apply(.gemini, .start, at: 18, id: "first")
-        apply(.gemini, .start, at: 18, id: "second")
-        let withGemini = model.display(at: 18)
-        try check(withGemini.rows.filter { $0.id == "first" }.count == 2, "provider-scoped session IDs")
-        try check(withGemini.pills.first(where: { $0.state == .working })?.agents == [.codex, .grok, .gemini],
-                  "two Gemini sessions share one mark and keep provider order")
+        apply(.antigravity, .start, at: 18, id: "first")
+        apply(.antigravity, .start, at: 18, id: "second")
+        let withAntigravity = model.display(at: 18)
+        try check(withAntigravity.rows.filter { $0.id == "first" }.count == 2, "provider-scoped session IDs")
+        try check(withAntigravity.pills.first(where: { $0.state == .working })?.agents == [.codex, .grok, .antigravity],
+                  "two Antigravity sessions share one mark and keep provider order")
     }
 
     static func model() throws {
@@ -195,7 +195,7 @@ struct Checks {
 
     private static func statusPresentation() throws {
         let providerNames: [Agent: String] = [
-            .codex: "codex", .claude: "claude", .grok: "grok", .bot: "grokbot", .gemini: "gemini"
+            .codex: "codex", .claude: "claude", .grok: "grok", .bot: "grokbot", .antigravity: "antigravity"
         ]
         for agent in Agent.allCases {
             try check(providerIconResourceName(for: agent) == providerNames[agent],
@@ -318,12 +318,10 @@ struct Checks {
                 try check(try read(#"{"type":"permission_resolved","tool_name":"fixture"}"#) == .resolved, "Grok resolution")
                 try check(try read(#"{"type":"turn_ended","outcome":"completed"}"#) == .completed, "Grok done")
                 try check(try read(#"{"type":"turn_ended","outcome":"cancelled"}"#) == .cancelled, "Grok cancellation")
-            case .gemini:
-                try check(try hook("SessionStart") == .cancelled && hook("BeforeAgent") == .start, "Gemini turn start")
-                try check(try hook("ToolPermission") == .approval && hook("AfterTool") == .progress, "Gemini approval")
-                try check(try hook("BeforeModel") == .progress && hook("AfterAgent") == .completed, "Gemini completion")
-                try check(try hook("SessionEnd") == .cancelled && hook("Notification") == nil, "Gemini exit and unrelated alert")
-                try check(try hook("NoResponse") == .cancelled, "Gemini turn without a response")
+            case .antigravity:
+                try check(try hook("PreInvocation") == .start, "Antigravity turn start")
+                try check(try hook("AskQuestion") == .approval && hook("PostToolUse") == .progress, "Antigravity question")
+                try check(try hook("Stop") == .completed && hook("TurnCancelled") == .cancelled, "Antigravity turn end")
             }
         }
     }
@@ -366,13 +364,12 @@ struct Checks {
         let h = "[{\"agent\":\"Codex\",\"id\":\"alpha\",\"project\":\"orchard\",\"event\":\"PermissionRequest\",\"at\":\(now)}]"
         try Data(h.utf8).write(to: path)
         try check(reader.scan(now: now).first?.event == .approval && reader.scan(now: now).isEmpty, "hook ingestion")
-        let geminiPath = reader.roots[2].appendingPathComponent(String(repeating: "b", count: 64) + ".json")
-        let gemini = """
-        [{"agent":"Gemini CLI","id":"alpha","project":"orchard","event":"AfterAgent","at":\(now),"totalTokens":1234}]
+        let antigravityPath = reader.roots[2].appendingPathComponent(String(repeating: "b", count: 64) + ".json")
+        let antigravity = """
+        [{"agent":"Antigravity","id":"alpha","project":"orchard","event":"Stop","at":\(now)}]
         """
-        try Data(gemini.utf8).write(to: geminiPath)
-        try check(reader.scan(now: now).first?.event == .completed && reader.geminiUsage?.tokens == 1234,
-                  "Gemini completion and offline usage ingestion")
-        try check(reader.scan(now: now).isEmpty && reader.geminiUsage?.at == now, "Gemini usage survives unchanged scans")
+        try Data(antigravity.utf8).write(to: antigravityPath)
+        try check(reader.scan(now: now).first?.event == .completed && reader.scan(now: now).isEmpty,
+                  "Antigravity completion receipt is ingested once")
     }
 }

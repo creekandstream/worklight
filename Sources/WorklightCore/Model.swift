@@ -3,7 +3,7 @@ import Foundation
 public enum Agent: String, Codable, CaseIterable {
     case codex = "Codex", claude = "Claude Code", grok = "Grok Build"
     case bot = "Grok Bot", desktop = "Claude Mac app", dot = "dot"
-    case gemini = "Gemini CLI"
+    case antigravity = "Antigravity"
 
     public var app: String {
         switch self {
@@ -64,14 +64,14 @@ public struct Row: Codable {
     fileprivate var confirmedWait = false
     public var action: String {
         switch state {
-        case .waiting: return "Review approval"
+        case .waiting: return agent == .antigravity ? "Answer question" : "Review approval"
         case .working: return "Turn in progress"
         case .done: return "Turn completed"
         case .open: return state.label
         }
     }
     public var target: String {
-        if agent == .gemini { return "Open Terminal" }
+        if agent == .antigravity { return "Open Terminal" }
         if state != .open && validID(id) {
             switch agent {
             case .codex: return desktop ? "codex://threads/\(id)" : "codex resume \(id)"

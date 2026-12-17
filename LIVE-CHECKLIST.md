@@ -16,9 +16,9 @@
 - [ ] Claude Code (unverified live) — on a supported installation, restart the client, confirm its loaded hooks from `~/.claude/settings.json`, then test allow, deny, continued Stop, final Stop, background work, cancellation and session resume.
 - [ ] Claude Mac app (unverified live) — repeat the Claude checks in local Desktop Code, verify desktop attribution and Open Claude, then compare ordinary Chat and cloud Code.
 - [ ] Grok Build — confirm the dedicated hook from `~/.grok/hooks/worklight.json` is loaded, compare a visible approval with an automatic decision, and verify resolve, completion, cancellation and exact resume with two sessions.
-- [ ] Gemini CLI (fixture-verified) — restart Gemini CLI after installing hooks. Use a disposable session to verify Working after a prompt, Needs you during a tool approval, Working after resolution, Done after a response, local token usage, and clearing on session exit.
+- [ ] Antigravity (fixture-verified) — restart `agy` and verify the Worklight group in `/hooks`. Use a disposable conversation to verify Working after submitting a prompt, Needs you during an explicit question, Working after answering, Done after a response, and active row clearing on exit.
 - [ ] Grok Bot — open and quit the app, verifying “Available” at lowest priority and Open Grok Bot.
 - [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “Available” and Open ChatGPT.
 - [ ] Turn on mute, then quiet hours. Trigger a new wait during each and verify the row updates silently.
-- [ ] Click **Disconnect** on each connected row and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Gemini settings.json against their timestamped sibling backups, preserving later edits and removing newly created files.
+- [ ] Click **Disconnect** on each connected row and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Antigravity `~/.gemini/config/hooks.json` against their timestamped sibling backups, preserving later edits and removing newly created files.
 - [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and reopen **Connect agents** to confirm each detected CLI shows **Not connected**.

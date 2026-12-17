@@ -27,7 +27,7 @@ public func providerIconResourceName(for agent: Agent?) -> String? {
     case .codex: return "codex"
     case .claude: return "claude"
     case .grok: return "grok"
-    case .gemini: return "gemini"
+    case .antigravity: return "antigravity"
     case .bot: return "grokbot"
     case .desktop, .dot, nil: return nil
     }

@@ -35,7 +35,7 @@ if args.first == "--observe-hook" {
 } else if args == ["--headless-idle"] {
     let monitor = Monitor(home: FileManager.default.temporaryDirectory, demo: true)
     if ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1" {
-        monitor.update = { _, _, _, initialRead in
+        monitor.update = { _, _, initialRead in
             if initialRead { fputs("Worklight status: headless monitor read completed\n", stderr) }
         }
     }
@@ -45,7 +45,7 @@ if args.first == "--observe-hook" {
     let home = URL(fileURLWithPath: args[1], isDirectory: true)
     let monitor = Monitor(home: home, demo: false)
     var wasWorking = false
-    monitor.update = { [weak monitor] _, _, _, _ in
+    monitor.update = { [weak monitor] _, _, _ in
         guard let monitor = monitor else { return }
         let working = monitor.model.display(at: Date().timeIntervalSince1970).rows.contains { $0.state == .working }
         if working != wasWorking {

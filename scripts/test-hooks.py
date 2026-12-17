@@ -18,14 +18,14 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
     shutil.copytree(Path(sys.argv[1]).resolve().parents[2], app)
     binary = app / "Contents/MacOS/Worklight"
     helper = home / "Library/Application Support/Worklight/worklight-hook"
-    providers = ["codex", "claude", "grok", "gemini"]
+    providers = ["codex", "claude", "grok", "antigravity"]
     configs = [home / ".codex/hooks.json", home / ".claude/settings.json", home / ".grok/hooks/worklight.json"]
-    gemini = home / ".gemini/settings.json"
+    antigravity = home / ".gemini/config/hooks.json"
+    (home / ".gemini/antigravity-cli").mkdir(parents=True)
     orig = b'{ "keep": true, "hooks": {"Stop": []} }\n'
-    gemini_original = {"general": {"previewFeatures": True}, "hooksConfig": {"enabled": True},
-                       "hooks": {"BeforeAgent": [{"hooks": [{"type": "command", "command": "/usr/bin/true"}]}]}}
-    originals = [orig] * len(configs) + [json.dumps(gemini_original).encode()]
-    configs.append(gemini)
+    user_hooks = {"user-hook": {"enabled": False, "PreInvocation": [{"command": "/usr/bin/true"}]}}
+    originals = [orig] * len(configs) + [json.dumps(user_hooks).encode()]
+    configs.append(antigravity)
     for path, original in zip(configs, originals):
         path.parent.mkdir(parents=True)
         path.write_bytes(original)
@@ -41,7 +41,8 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
 
     expect_status("Not connected")
     for config, provider, original in zip(configs, providers, originals):
-        for malformed in (b'{"hooks":', b'{"hooks": {},}', b'{"hooks": []}'):
+        key = "worklight" if provider == "antigravity" else "hooks"
+        for malformed in (b'{"hooks":', b'{"hooks": {},}', json.dumps({key: []}).encode()):
             config.write_bytes(malformed)
             for action in ("status", "install", "remove"):
                 refused = subprocess.run([binary, "--hooks", action, provider], capture_output=True, env=env)
@@ -61,10 +62,12 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
     assert helper.is_file() and helper.stat().st_mode & 0o777 == 0o700
     assert helper.read_bytes() == (app / "Contents/Helpers/worklight-hook").read_bytes()
     installed = [p.read_bytes() for p in configs]
-    gemini_settings = json.loads(installed[-1])
-    for key in ("general", "hooksConfig"):
-        assert gemini_settings[key] == gemini_original[key]
-    assert gemini_settings["hooks"]["BeforeAgent"][0] == gemini_original["hooks"]["BeforeAgent"][0]
+    agy_settings = json.loads(installed[-1])
+    assert agy_settings["user-hook"] == user_hooks["user-hook"]
+    hooks = agy_settings["worklight"]
+    assert hooks["PreToolUse"][0]["matcher"] == "ask_question"
+    assert hooks["PostToolUse"][0]["matcher"] == "*"
+    assert set(hooks) == {"PreInvocation", "PreToolUse", "PostToolUse", "Stop"}
     history = backups()
     assert sorted(p.read_bytes() for p in history) == sorted(originals)
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in history)
@@ -74,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
     # Use the original install marker format and repo-path commands, including shell quoting.
     legacy_path = folder / "Old checkout's folder/scripts/observe.py"
     legacy_configs = []
-    for config in configs:
+    for config in configs[:-1]:
         settings = json.loads(config.read_bytes())
         entries = []
         for event, groups in settings["hooks"].items():
@@ -90,12 +93,15 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
         marker.write_text(json.dumps({**state, "entries": entries}))
         config.write_text(json.dumps(settings))
         legacy_configs.append(config.read_bytes())
-    expect_status("Connected (legacy)")
+    assert run("status").splitlines() == [
+        *(f"{provider} Connected (legacy)" for provider in providers[:-1]),
+        "antigravity Connected",
+    ]
     run("install")
     expect_status("Connected")
     assert [p.read_bytes() for p in configs] == installed
     assert sorted(p.read_bytes() for p in set(backups()) - set(history)) == sorted(legacy_configs)
-    print("All four repo-path installs detected and migrated with a fresh backup")
+    print("All three repo-path installs detected and migrated with a fresh backup")
 
     moved_app = folder / "After move.app"
     app.rename(moved_app)
@@ -130,65 +136,51 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
         owner = row["owner"]
         assert owner["pid"] == owners[row["agent"]] and owner["seconds"] > 0 and 0 <= owner["micros"] < 1_000_000
 
-    # Gemini is a Node CLI. Exercise the installed commands under a fake Node ancestor.
-    launcher = home / "node"
+    # Keep the fake agy alive as an ancestor while its installed hook runs.
+    launcher = home / "agy"
     shutil.copyfile("/bin/bash", launcher)
     launcher.chmod(0o700)
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", launcher], check=True, capture_output=True)
-    transcript = home / ".gemini/tmp/repo/chats/session-fixture.jsonl"
-    transcript.parent.mkdir(parents=True)
-    transcript.write_text('{"sessionId":"test","projectHash":"fixture"}\n'
-                          '{"id":"reply","type":"gemini","content":"private-fixture-text","tokens":{"total":1234}}\n')
     scenario = home / "scenario.json"
-    for event, notification, expected in [
-        ("SessionStart", None, None),
-        ("BeforeAgent", None, "working"),
-        ("Notification", "OtherNotification", "working"),
-        ("Notification", "ToolPermission", "needs-you"),
-        ("AfterTool", None, "working"),
-        ("Notification", "ToolPermission", "needs-you"),
-        ("BeforeModel", None, "working"),
-        ("AfterAgent", None, "done"),
-        ("BeforeAgent", None, "working"),
-        ("AfterAgent", None, None),
-        ("SessionEnd", None, None),
+    subprocess.run(hooks["PreInvocation"][0]["command"], shell=True, check=True, env=env, text=True,
+                   input=json.dumps({"hookEventName": "PreInvocation", "conversationId": "noncli"}))
+    assert set((home / "Library/Caches/Worklight/hooks").glob("*.json")) == set(cache)
+    for event, extra, expected_event, expected in [
+        ("PreInvocation", {}, "PreInvocation", "working"),
+        ("PreToolUse", {"toolCall": {"name": "run_command"}}, "PreInvocation", "working"),
+        ("PreToolUse", {"toolCall": {"name": "ask_question"}}, "AskQuestion", "needs-you"),
+        ("PostToolUse", {"toolCall": {"name": "ask_question"}}, "PostToolUse", "working"),
+        ("Stop", {"terminationReason": "NO_TOOL_CALL", "fullyIdle": False}, "PostToolUse", "working"),
+        ("Stop", {"terminationReason": "NO_TOOL_CALL", "fullyIdle": True}, "Stop", "done"),
+        ("PreInvocation", {}, "PreInvocation", "working"),
+        ("Stop", {"terminationReason": "USER_CANCELED", "fullyIdle": True}, "TurnCancelled", None),
     ]:
-        group = gemini_settings["hooks"][event][-1]
-        if event == "Notification":
-            assert group["matcher"] == "ToolPermission"
-        cmd = group["hooks"][0]["command"]
-        envelope = {"hook_event_name": event, "session_id": "test", "cwd": "/scratch/repo",
-                    "notification_type": notification, "prompt": "private-fixture-text",
-                    "prompt_response": "private-fixture-text", "transcript_path": str(transcript)}
-        no_response = event == "AfterAgent" and expected is None
-        if no_response:
-            envelope["prompt_response"] = "[no response text]"
-        with subprocess.Popen([launcher, "-c", '/bin/bash -c "$1"; exit $?', "launcher", cmd + "; exit $?"],
+        handler = hooks[event][0]
+        if event in {"PreToolUse", "PostToolUse"}:
+            handler = handler["hooks"][0]
+        cmd = handler["command"]
+        envelope = {"hookEventName": event, "conversationId": "test", "cwd": "/scratch/repo",
+                    "lastUserInput": "private-fixture-text", "transcriptPath": "/private/fixture.jsonl", **extra}
+        with subprocess.Popen([launcher, "-c", '/bin/sh -c "$1"; exit $?', "launcher", cmd + "; exit $?"],
                               env=env, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
             stdout, _ = process.communicate(json.dumps(envelope))
             assert process.returncode == 0 and stdout == ""
         receipt, = set((home / "Library/Caches/Worklight/hooks").glob("*.json")) - set(cache)
         raw = receipt.read_text()
-        assert "private-fixture-text" not in raw and str(transcript) not in raw
+        assert "private-fixture-text" not in raw and envelope["transcriptPath"] not in raw
         history_rows = json.loads(raw)
         latest = history_rows[-1]
-        if notification == "OtherNotification":
-            assert latest["event"] == "BeforeAgent"
-        else:
-            expected_event = "NoResponse" if no_response else (notification or event)
-            assert latest["owner"]["pid"] == process.pid and latest["event"] == expected_event
-        if event == "AfterAgent" and not no_response:
-            assert latest["totalTokens"] == 1234
-        elif no_response:
-            assert "totalTokens" not in latest
+        assert latest["event"] == expected_event
+        if expected_event not in {"PreInvocation", "PostToolUse"} or event == expected_event:
+            assert latest["owner"]["pid"] == process.pid
         scenario.write_text(json.dumps({"now": latest["at"], "events": [
             {"agent": h["agent"], "stream": h["id"], "at": h["at"], "hook": h} for h in history_rows
         ]}))
         snapshot = json.loads(subprocess.check_output([binary, "--simulate", str(scenario)], env=env))
         rows = [(r["agent"], r["project"], r["state"]) for r in snapshot["rows"]]
-        expected_rows = [("Gemini CLI", "repo", expected)] if expected else []
-        assert rows == expected_rows, (event, notification, rows, expected_rows)
-    print("Gemini hooks: Working, Needs you, resolution, Done, SessionEnd, and local token count verified")
+        expected_rows = [("Antigravity", "repo", expected)] if expected else []
+        assert rows == expected_rows, (event, rows, expected_rows)
+    print("Antigravity hooks: Working, Needs you, response, background work, Done and cancellation verified")
 
     print("All four installed hook commands ran after moving the app")
     history = backups()
@@ -205,16 +197,13 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
     edited = json.loads(configs[1].read_bytes())
     edited["additionalSetting"] = 1
     configs[1].write_text(json.dumps(edited))
-    edited = json.loads(gemini.read_bytes())
-    edited["hooks"]["BeforeAgent"].extend(gemini_original["hooks"]["BeforeAgent"])
-    edited["general"] = {"previewFeatures": False}
-    edited["hooksConfig"] = gemini_original["hooksConfig"]
-    gemini.write_text(json.dumps(edited))
+    edited = json.loads(antigravity.read_bytes())
+    edited.update(user_hooks)
+    antigravity.write_text(json.dumps(edited))
     run("remove")
     assert not configs[0].exists() and not configs[2].exists()
     assert json.loads(configs[1].read_bytes()) == {"additionalSetting": 1}
-    assert json.loads(gemini.read_bytes()) == {**gemini_original, "general": {"previewFeatures": False},
-                                             "hooks": {"BeforeAgent": gemini_original["hooks"]["BeforeAgent"]}}
+    assert json.loads(antigravity.read_bytes()) == user_hooks
     print("Temporary HOME: backups, idempotence, sanitized receipts, agent ancestry, exact restoration and intervening edits verified")
 
     # A copied legacy configuration may arrive without its original install marker.

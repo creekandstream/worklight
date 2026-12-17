@@ -31,7 +31,6 @@ public final class Reader {
     public let roots: [URL]
     public private(set) var usage: Usage?
     public private(set) var usageReading: UsageReading?
-    public private(set) var geminiUsage: (tokens: Int, at: Double)?
     private let fm = FileManager.default, decoder = JSONDecoder()
     private var cursors = [URL: Cursor]()
     private var hookVersions = [URL: Date]()
@@ -121,10 +120,6 @@ public final class Reader {
             // Replay the bounded prefix to reconstruct a pending Stop without alerting twice.
             let signal = adapter(h.agent).read(.hook(h), context: &context, at: h.at)
             if h.at > hookTimes[url, default: -.infinity] {
-                if h.agent == .gemini, h.event == "AfterAgent", let tokens = h.totalTokens,
-                   tokens > 0, h.at > geminiUsage?.at ?? -.infinity {
-                    geminiUsage = (tokens, h.at)
-                }
                 if let owner = h.owner {
                     signals.append(Signal(h.agent, h.id, h.project, .ownerObserved, h.at, owner: owner))
                 }

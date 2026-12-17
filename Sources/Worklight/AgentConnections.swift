@@ -3,14 +3,14 @@ import Foundation
 import WorklightCore
 
 enum HookProvider: String, CaseIterable {
-    case codex, claude, grok, gemini
+    case codex, claude, grok, antigravity
 
     var agent: Agent {
         switch self {
         case .codex: return .codex
         case .claude: return .claude
         case .grok: return .grok
-        case .gemini: return .gemini
+        case .antigravity: return .antigravity
         }
     }
 
@@ -19,7 +19,7 @@ enum HookProvider: String, CaseIterable {
         case .codex: return ".codex/hooks.json"
         case .claude: return ".claude/settings.json"
         case .grok: return ".grok/hooks/worklight.json"
-        case .gemini: return ".gemini/settings.json"
+        case .antigravity: return ".gemini/config/hooks.json"
         }
     }
 
@@ -30,12 +30,17 @@ enum HookProvider: String, CaseIterable {
                               "PermissionDenied", "Notification:permission_prompt", "Notification:idle_prompt",
                               "Stop", "StopFailure", "SessionEnd"]
         case .grok: return ["UserPromptSubmit", "Notification:permission_prompt"]
-        case .gemini: return ["SessionStart", "BeforeAgent", "BeforeModel", "AfterTool",
-                              "Notification:ToolPermission", "AfterAgent", "SessionEnd"]
+        case .antigravity: return ["PreInvocation", "PreToolUse:ask_question", "PostToolUse", "Stop"]
         }
     }
 
-    var executables: [String] { self == .grok ? ["grok", "grok-macos-x86_64", "grok-macos-aarch64"] : [rawValue] }
+    var executables: [String] {
+        switch self {
+        case .grok: return ["grok", "grok-macos-x86_64", "grok-macos-aarch64"]
+        case .antigravity: return ["agy"]
+        default: return [rawValue]
+        }
+    }
 }
 
 enum ConnectionStatus: String {
@@ -93,7 +98,8 @@ struct AgentConnections {
     }
 
     private func isAvailable(_ provider: HookProvider) -> Bool {
-        let configDirectory = home.appendingPathComponent("." + provider.rawValue)
+        let directory = provider == .antigravity ? ".gemini/antigravity-cli" : "." + provider.rawValue
+        let configDirectory = home.appendingPathComponent(directory)
         var isDirectory: ObjCBool = false
         if files.fileExists(atPath: configDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue { return true }
         let userPaths = [".local/bin", "bin", ".npm-global/bin", ".npm/bin", ".volta/bin",
@@ -180,7 +186,7 @@ enum HookFiles {
 func runHookCommand(_ arguments: [String], home: URL) -> Int32 {
     guard (1...2).contains(arguments.count),
           let command = arguments.first, command == "status" || HookChange(rawValue: command) != nil else {
-        fputs("Usage: scripts/hooks.sh install|remove|status [codex|claude|grok|gemini]\n", stderr)
+        fputs("Usage: scripts/hooks.sh install|remove|status [codex|claude|grok|antigravity]\n", stderr)
         return 2
     }
     let providers: [HookProvider]

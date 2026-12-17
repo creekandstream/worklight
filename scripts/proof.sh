@@ -174,7 +174,7 @@ provider_checksums() (
 )
 bundled_provider_pngs() {
     local name pixels file
-    for name in codex claude grok grokbot gemini; do
+    for name in codex claude grok grokbot antigravity; do
         for pixels in 18 36 54; do
             file="$name-$pixels.png"
             cmp "Resources/ProviderIcons/$file" "$app/Contents/Resources/ProviderIcons/$file" || return 1
@@ -204,7 +204,7 @@ menu_sheets() {
     local -a sheets
     sheets=(.build/menu-{light,dark}-{1,2}x.png .build/menubar-states-2x.png
         .build/pill-{running,needs-you,done}-{blue,black,light}.png .build/idle-{dark,light}{,-zoom}.png
-        .build/pill-{codex-grok-running,needs-you,done,claude-codex-grok,gemini}.png
+        .build/pill-{codex-grok-running,needs-you,done,claude-codex-grok,antigravity}.png
         .build/split-{running-done,three,after-open}.png)
     rm -f "${sheets[@]}" || return 1
     if ! WORKLIGHT_DEBUG=1 "$bin" --menu-sheet .build 2>"$log" ||
@@ -234,7 +234,7 @@ no_status_button_tint() {
     [[ $result == 1 ]]
 }
 check 'status button tint source scan' no_status_button_tint
-check 'temporary HOME hook lifecycle and Gemini states' /usr/bin/python3 -IB scripts/test-hooks.py "$bin"
+check 'temporary HOME hook lifecycle and Antigravity states' /usr/bin/python3 -IB scripts/test-hooks.py "$bin"
 session_exit() {
     /usr/bin/python3 -IB - "$bin" <<'PY'
 import json
@@ -290,7 +290,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
     skip 'gitleaks working tree scan (gitleaks unavailable)'
 fi
-echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot), Gemini CLI. Grok Build approval timing awaits the live checklist."
+echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot), Antigravity CLI. Grok Build approval timing awaits the live checklist."
 echo 'App: out/Worklight.app'
 echo 'open out/Worklight.app'
 echo 'Hook setup: Worklight → Options → Connect agents'

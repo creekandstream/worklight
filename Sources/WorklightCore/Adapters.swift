@@ -59,10 +59,9 @@ public struct Hook: Codable {
     public let owner: Owner?
     public let agent: Agent, id: String, project: String, event: String, at: Double
     public let noBackground: Bool?, desktop: Bool?
-    public let totalTokens: Int?
 
     public init(owner: Owner?, agent: Agent, id: String, project: String, event: String, at: Double,
-                noBackground: Bool?, desktop: Bool?, totalTokens: Int?) {
+                noBackground: Bool?, desktop: Bool?) {
         self.owner = owner
         self.agent = agent
         self.id = id
@@ -71,7 +70,6 @@ public struct Hook: Codable {
         self.at = at
         self.noBackground = noBackground
         self.desktop = desktop
-        self.totalTokens = totalTokens
     }
 }
 public struct Context {
@@ -216,18 +214,18 @@ public struct GrokBuildAdapter: Adapter {
         }
     }
 }
-public struct GeminiAdapter: Adapter {
-    public let agent = Agent.gemini
+public struct AntigravityAdapter: Adapter {
+    public let agent = Agent.antigravity
     public func read(_ input: Input, context c: inout Context, at: Double) -> Signal? {
         if case .presence = input { return open(at) }
         guard case .hook(let h) = input else { return nil }
         let event: Evidence
         switch h.event {
-        case "SessionStart", "SessionEnd", "NoResponse": event = .cancelled
-        case "BeforeAgent": event = .start
-        case "BeforeModel", "AfterTool": event = .progress
-        case "ToolPermission": event = .approval
-        case "AfterAgent": event = .completed
+        case "PreInvocation": event = .start
+        case "AskQuestion": event = .approval
+        case "PostToolUse": event = .progress
+        case "Stop": event = .completed
+        case "TurnCancelled": event = .cancelled
         default: return nil
         }
         return signal(c, event, at)
@@ -256,7 +254,7 @@ public func adapter(_ agent: Agent) -> Adapter {
     case .grok: return GrokBuildAdapter()
     case .bot: return GrokBotAdapter()
     case .dot: return DotAdapter()
-    case .gemini: return GeminiAdapter()
+    case .antigravity: return AntigravityAdapter()
     }
 }
 public func basename(_ path: String?) -> String {

@@ -1,4 +1,3 @@
-import CoreFoundation
 import CryptoKit
 import Darwin
 import Foundation
@@ -8,9 +7,11 @@ import WorklightCore
 enum HookReceiver {
     static func receive(_ provider: HookProvider, expected: String, matcher: String, home: URL) throws {
         let data = FileHandle.standardInput.readDataToEndOfFile()
+        let eventKey = provider == .antigravity ? "hookEventName" : "hook_event_name"
+        let sessionKey = provider == .antigravity ? "conversationId" : (provider == .grok ? "sessionId" : "session_id")
         guard let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              payload["hook_event_name"] as? String == expected,
-              let session = payload[provider == .grok ? "sessionId" : "session_id"] as? String,
+              payload[eventKey] as? String == expected,
+              let session = payload[sessionKey] as? String,
               validID(session) else { return }
 
         var event = expected
@@ -20,10 +21,17 @@ enum HookReceiver {
             guard notification == matcher else { return }
             event = matcher
         }
-        if provider == .gemini && event == "AfterAgent" {
-            let response = payload["prompt_response"] as? String ?? ""
-            if response == "[no response text]" || response.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                event = "NoResponse"
+        if provider == .antigravity {
+            if event == "PreToolUse" {
+                guard (payload["toolCall"] as? [String: Any])?["name"] as? String == "ask_question" else { return }
+                event = "AskQuestion"
+            } else if event == "Stop" {
+                let reason = payload["terminationReason"] as? String
+                if reason == "USER_CANCELED" || reason == "ERROR" {
+                    event = "TurnCancelled"
+                } else if payload["fullyIdle"] as? Bool != true {
+                    return
+                }
             }
         }
 
@@ -38,12 +46,12 @@ enum HookReceiver {
         }
         let (host, owner) = ancestry(provider)
         let agent: Agent = provider == .claude && host == "Claude" ? .desktop : provider.agent
-        let totalTokens = provider == .gemini && event == "AfterAgent"
-            ? geminiTokens(payload["transcript_path"] as? String, session: session, home: home) : nil
+        // The global hook file is shared with the desktop clients.
+        if provider == .antigravity && owner == nil { return }
         let receipt = Hook(owner: owner, agent: agent, id: session, project: basename(payload["cwd"] as? String),
                            event: event, at: date.timeIntervalSince1970,
                            noBackground: (payload["background_tasks"] as? [Any])?.isEmpty == true,
-                           desktop: host == "Codex", totalTokens: totalTokens)
+                           desktop: host == "Codex")
         try record(receipt, home: home)
     }
 
@@ -52,7 +60,7 @@ enum HookReceiver {
         var seen = Set<pid_t>()
         var host: String?
         var owner: Owner?
-        let names = provider.executables + (provider == .gemini ? ["node"] : [])
+        let names = provider.executables
         while pid > 1 && seen.insert(pid).inserted {
             var info = proc_bsdinfo()
             let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -71,43 +79,6 @@ enum HookReceiver {
             pid = pid_t(info.pbi_ppid)
         }
         return (host, owner)
-    }
-
-    private static func geminiTokens(_ transcript: String?, session: String, home: URL) -> Int? {
-        guard let transcript = transcript, !transcript.isEmpty else { return nil }
-        let file = URL(fileURLWithPath: transcript).resolvingSymlinksInPath()
-        let chats = file.deletingLastPathComponent()
-        let root = chats.deletingLastPathComponent().deletingLastPathComponent()
-        guard file.pathExtension == "jsonl", chats.lastPathComponent == "chats",
-              [".gemini/tmp", ".cache/.gemini/tmp"].contains(where: {
-                  home.appendingPathComponent($0).resolvingSymlinksInPath().path == root.path
-              }),
-              (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-              let recording = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? recording.close() }
-        do {
-            guard let header = try recording.read(upToCount: 65_536),
-                  let first = header.split(separator: 0x0a, maxSplits: 1, omittingEmptySubsequences: false).first,
-                  (try JSONSerialization.jsonObject(with: Data(first)) as? [String: Any])?["sessionId"] as? String == session
-            else { return nil }
-            let size = try recording.seekToEnd()
-            let start = size > 262_144 ? size - 262_144 : 0
-            try recording.seek(toOffset: start)
-            let tail = try recording.read(upToCount: Int(size - start)) ?? Data()
-            let lines = tail.split(separator: 0x0a, omittingEmptySubsequences: false)
-            for line in lines.dropFirst(start > 0 ? 1 : 0).dropLast().reversed() {
-                guard let record = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
-                      record["type"] as? String == "gemini",
-                      let total = (record["tokens"] as? [String: Any])?["total"] as? NSNumber,
-                      CFGetTypeID(total) != CFBooleanGetTypeID(),
-                      !CFNumberIsFloatType(unsafeBitCast(total, to: CFNumber.self)),
-                      (1...9_007_199_254_740_991).contains(total.int64Value) else { continue }
-                return total.intValue
-            }
-        } catch {
-            // A missing or changing transcript must not suppress the completion receipt.
-        }
-        return nil
     }
 
     private static func record(_ receipt: Hook, home: URL) throws {

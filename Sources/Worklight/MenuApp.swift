@@ -9,13 +9,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     private let keepAwake = KeepAwakeController(power: SystemPowerAssertions())
     private var usage: UsageReading?, animation: Timer?, frame = 0
-    private var geminiTokens: Int?
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
     private let emptySessions = NSMenuItem(title: "No active sessions", action: nil, keyEquivalent: "")
     private var usageItem: NSMenuItem?
-    private var geminiUsageItem: NSMenuItem?
     private var usageSeparator = NSMenuItem.separator()
     private weak var highlightedView: NSView?
     private var center: UNUserNotificationCenter?
@@ -43,11 +41,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             center?.delegate = self
             center?.requestAuthorization(options: [.alert]) { _, _ in }
         }
-        monitor.update = { [weak self] alerts, usage, geminiTokens, _ in
+        monitor.update = { [weak self] alerts, usage, _ in
             guard let self = self else { return }
             let now = Date().timeIntervalSince1970
             self.usage = usage
-            self.geminiTokens = geminiTokens
             let rows = self.monitor.model.display(at: now).rows
             // A request already resolved within this read has nothing left to review.
             for alert in alerts where rows.contains(where: { $0.id == alert.id && $0.agent == alert.agent && $0.state == alert.state }) {
@@ -135,14 +132,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         sessionItems.removeAll()
         menu.addItem(emptySessions)
         usageItem = nil
-        geminiUsageItem = nil
         if showUsage {
             usageSeparator = .separator()
             menu.addItem(usageSeparator)
             let details = menu.addItem(withTitle: "Codex usage", action: nil, keyEquivalent: "")
             details.view = UsageMenuView(frame: .zero)
             usageItem = details
-            geminiUsageItem = menu.addItem(withTitle: "Gemini usage", action: nil, keyEquivalent: "")
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = options
@@ -202,13 +197,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private func refreshUsage(now: Double) {
         guard let item = usageItem, let view = item.view as? UsageMenuView else { return }
         let hidden = usage == nil
-        usageSeparator.isHidden = hidden && geminiTokens == nil
+        usageSeparator.isHidden = hidden
         if item.isHidden != hidden { item.isHidden = hidden }
         if let usage = usage { view.update(usage, now: now) }
-        geminiUsageItem?.isHidden = geminiTokens == nil
-        if let tokens = geminiTokens {
-            geminiUsageItem?.title = "Gemini last response: \(tokens.formatted()) tokens"
-        }
     }
     @objc private func openRow(_ item: NSMenuItem) {
         guard let r = item.representedObject as? Row else { return }
@@ -225,8 +216,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             NSAppleScript(source: script)?.executeAndReturnError(&error)
             if error == nil { return }
         }
-        let names = [row.agent.app] + (row.agent == .dot ? ["ChatGPT Classic"] : []) +
-            ([Agent.codex, .claude, .grok, .gemini].contains(row.agent) ? ["Terminal"] : [])
+        let names = row.agent == .antigravity ? ["Terminal"] :
+            [row.agent.app] + (row.agent == .dot ? ["ChatGPT Classic"] : []) +
+            ([Agent.codex, .claude, .grok].contains(row.agent) ? ["Terminal"] : [])
         for name in names {
             let running = workspace.runningApplications.first { $0.localizedName == name }
             if running?.activate(options: [.activateIgnoringOtherApps]) == true { return }

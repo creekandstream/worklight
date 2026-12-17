@@ -31,11 +31,15 @@ func checkAgentConnectionsMenu() throws {
         guard let missing = menu.item(withTitle: "\(name) · Not found"), missing.action == nil else {
             throw CheckError.failed("missing CLI appears as Not found", #line)
         }
-        let executable = bin.appendingPathComponent(provider.rawValue)
+        let executable = bin.appendingPathComponent(provider.executables[0])
         guard files.createFile(atPath: executable.path, contents: Data(), attributes: [.posixPermissions: 0o700]) else {
             throw CheckError.failed("could not create fake CLI", #line)
         }
         try select("\(name) · Not connected · Connect")
+        if provider == .antigravity {
+            try files.createDirectory(at: home.appendingPathComponent(".gemini/antigravity-cli"),
+                                      withIntermediateDirectories: true)
+        }
         try files.removeItem(at: executable)
         try select("\(name) · Connected · Disconnect")
         let status = try connections.status(provider)

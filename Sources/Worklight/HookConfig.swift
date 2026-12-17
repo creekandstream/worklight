@@ -10,8 +10,14 @@ struct HookConfig {
         let helper: URL
 
         var group: Object {
+            // Antigravity uses direct handlers for lifecycle events and grouped tool matchers.
             let command = ([helper.path, "--observe-hook", provider.rawValue, event, matcher ?? "-"]).map(quote).joined(separator: " ")
-            var group: Object = ["hooks": [["type": "command", "command": command]]]
+            let handler = ["type": "command", "command": command]
+            if provider == .antigravity && event != "PreToolUse" && event != "PostToolUse" {
+                return handler
+            }
+            var group: Object = ["hooks": [handler]]
+            if provider == .antigravity { group["matcher"] = matcher ?? "*" }
             if let matcher = matcher { group["matcher"] = matcher }
             return group
         }
@@ -26,6 +32,7 @@ struct HookConfig {
         }
 
         func isLegacy(_ candidate: Any) -> Bool {
+            guard provider != .antigravity else { return false }
             let prefix = "/usr/bin/python3 -IB "
             let suffix = " \(provider.rawValue) \(event) \(matcher ?? "-")"
             let matching: Object = matcher.map { ["matcher": $0] } ?? [:]
@@ -50,6 +57,8 @@ struct HookConfig {
     private let original: Data?
     private let config: Object
     private let hooks: Object
+    private let hookKey: String
+    private var enabled: Bool { hookKey != "worklight" || hooks["enabled"] as? Bool != false }
     private let entries: [Entry]
     private let marker: URL
     private let install: Install?
@@ -63,9 +72,11 @@ struct HookConfig {
         }
         original = try HookFiles.read(url)
         config = try Self.decode(original, at: url)
-        let hooks = config["hooks"] as? Object ?? [:]
+        let key = provider == .antigravity ? "worklight" : "hooks"
+        hookKey = key
+        let hooks = config[key] as? Object ?? [:]
         self.hooks = hooks
-        guard config["hooks"] == nil || config["hooks"] is Object,
+        guard config[key] == nil || config[key] is Object,
               entries.allSatisfy({ hooks[$0.event] == nil || hooks[$0.event] is [Any] }) else {
             throw Self.invalid(url)
         }
@@ -84,7 +95,7 @@ struct HookConfig {
     }
 
     var isConnected: Bool {
-        entries.allSatisfy { entry in groups(entry.event).contains(where: entry.isCurrent) }
+        enabled && entries.allSatisfy { entry in groups(entry.event).contains(where: entry.isCurrent) }
     }
 
     var hasLegacy: Bool {
@@ -96,6 +107,9 @@ struct HookConfig {
     func change(_ action: HookChange, at url: URL, publishHelper: () throws -> Void) throws {
         switch action {
         case .install:
+            guard enabled else {
+                throw HookSetupError("Enable the worklight hook in Antigravity’s /hooks menu and try again.")
+            }
             try publishHelper()
             if isConnected && !hasLegacy && install != nil { return }
 
@@ -107,7 +121,7 @@ struct HookConfig {
                 updated[entry.event] = groups
             }
             var result = config
-            result["hooks"] = updated
+            result[hookKey] = updated
             let data = try Self.encode(result)
             let backup = try makeBackup(of: url)
             let state = install ?? Install(backup: backup, mode: mode)
@@ -146,8 +160,8 @@ struct HookConfig {
     }
 
     private func withoutWorklight(in config: Object, keepingEmptyFrom baseline: Object) -> Object? {
-        var hooks = config["hooks"] as? Object ?? [:]
-        let before = baseline["hooks"] as? Object
+        var hooks = config[hookKey] as? Object ?? [:]
+        let before = baseline[hookKey] as? Object
         var removed = false
         for event in Set(entries.map(\.event)) {
             let eventEntries = entries.filter { $0.event == event }
@@ -166,9 +180,9 @@ struct HookConfig {
         guard removed else { return nil }
         var result = config
         if hooks.isEmpty && before == nil {
-            result.removeValue(forKey: "hooks")
+            result.removeValue(forKey: hookKey)
         } else {
-            result["hooks"] = hooks
+            result[hookKey] = hooks
         }
         return result
     }

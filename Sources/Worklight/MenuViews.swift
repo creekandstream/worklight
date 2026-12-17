@@ -343,7 +343,7 @@ private func writeStatusPreviews(in directory: URL) throws {
         ("pill-needs-you", statusFixture([(.claude, .approval)])),
         ("pill-done", statusFixture([(.codex, .completed)])),
         ("pill-claude-codex-grok", statusFixture([(.claude, .start), (.codex, .start), (.grok, .start)])),
-        ("pill-gemini", statusFixture([(.gemini, .start), (.gemini, .start)])),
+        ("pill-antigravity", statusFixture([(.antigravity, .start), (.antigravity, .start)])),
         ("split-running-done", statusFixture(split)),
         ("split-three", statusFixture([(.codex, .approval), (.grok, .start), (.claude, .completed)])),
         ("split-after-open", statusFixture(split, doneSeen: true))
@@ -416,7 +416,7 @@ func writeMenuSheets(in directory: URL) throws {
         Signal(.codex, "working", "my-app-internationalization-and-accessibility-dashboard", .start, now - 39),
         Signal(.grok, "review", "api-server", .approval, now - 16),
         Signal(.codex, "done", "web-client", .completed, now - 120),
-        Signal(.gemini, "gemini", "web-client", .completed, now - 121),
+        Signal(.antigravity, "antigravity", "web-client", .completed, now - 121),
         Signal(.bot, "app", "", .presence, now)
     ] { _ = model.apply(signal, now: now, notify: false) }
     // Render the live views directly without creating an NSMenu in a headless session.
