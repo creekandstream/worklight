@@ -16,9 +16,11 @@ else
     binary=.build/clt/Worklight
 fi
 app="$PWD/out/Worklight.app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers"
 mkdir -p "$app/Contents/Resources/ProviderIcons"
 cp "$binary" "$app/Contents/MacOS/Worklight"
+cp "$binary" "$app/Contents/Helpers/worklight-hook"
+codesign --force --sign - "$app/Contents/Helpers/worklight-hook"
 cp scripts/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string AppIcon' "$app/Contents/Info.plist"
 cp Resources/AppIcon/AppIcon.icns "$app/Contents/Resources/"

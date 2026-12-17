@@ -60,6 +60,19 @@ public struct Hook: Codable {
     public let agent: Agent, id: String, project: String, event: String, at: Double
     public let noBackground: Bool?, desktop: Bool?
     public let totalTokens: Int?
+
+    public init(owner: Owner?, agent: Agent, id: String, project: String, event: String, at: Double,
+                noBackground: Bool?, desktop: Bool?, totalTokens: Int?) {
+        self.owner = owner
+        self.agent = agent
+        self.id = id
+        self.project = project
+        self.event = event
+        self.at = at
+        self.noBackground = noBackground
+        self.desktop = desktop
+        self.totalTokens = totalTokens
+    }
 }
 public struct Context {
     public var id = "", project = "", desktop = false

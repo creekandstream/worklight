@@ -4,7 +4,7 @@
 - [ ] Icon visible by eye on each display, idle, Available and Working; then with High-contrast icon on.
 - [ ] Confirm the menu bar icon is monochrome in idle and Available, and colored for Working (red), Done (blue), and Needs you (orange). Available rows still have green dots with the default colors.
 - [ ] In Options, confirm the version footer and choose Check for Updates. Verify the result appears and, when an update is available, Open Release Page opens the GitHub release in the default browser.
-- [ ] Run `scripts/hooks.sh install` and record each printed backup name and verify `scripts/hooks.sh status` reports codex, claude, grok, and gemini installed.
+- [ ] In **Options → Connect agents**, click **Connect** for each detected CLI and confirm each row changes to **Connected** when you reopen the menu. Confirm each existing config has a new sibling backup.
 - [ ] Codex CLI — review hook trust in the client, then start two disposable sessions in the same scratch repo and leave one approval open while the other works.
 - [ ] Open the menu while Codex works; the Working timer ticks every second.
 - [ ] Confirm “1 needs you”, the correct project and session first, and a single sound and notification through repeated refreshes.
@@ -20,5 +20,5 @@
 - [ ] Grok Bot — open and quit the app, verifying “Available” at lowest priority and Open Grok Bot.
 - [ ] ChatGPT Mac app / dot (unverified live) — on a supported Mac, open and quit ChatGPT and check “Available” and Open ChatGPT.
 - [ ] Turn on mute, then quiet hours. Trigger a new wait during each and verify the row updates silently.
-- [ ] Run `scripts/hooks.sh remove` and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Gemini settings.json against their timestamped sibling backups, preserving later edits and removing newly created files.
-- [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and run `scripts/hooks.sh status` to confirm all four are absent.
+- [ ] Click **Disconnect** on each connected row and verify Codex hooks.json, Claude settings.json, Grok hooks/worklight.json, and Gemini settings.json against their timestamped sibling backups, preserving later edits and removing newly created files.
+- [ ] Restart the affected clients, verify Worklight handlers disappear from their hook lists, and reopen **Connect agents** to confirm each detected CLI shows **Not connected**.

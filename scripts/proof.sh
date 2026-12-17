@@ -45,7 +45,7 @@ for check in allChecks {
 exit(failed ? 1 : 0)
 SWIFT
     swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 2 -I "$dir" -L "$dir" -lWorklightCore \
-        Sources/Worklight/{Glyphs,Options,UpdateCheck}.swift \
+        Sources/Worklight/{AgentConnections,Glyphs,HookConfig,Options,UpdateCheck}.swift \
         $(ls Tests/WorklightCoreTests/*.swift | /usr/bin/grep -v WorklightTests.swift) "$dir/main.swift" -o "$dir/WorklightChecks" && "$dir/WorklightChecks"
 }
 simulate() {
@@ -293,6 +293,6 @@ fi
 echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot), Gemini CLI. Grok Build approval timing awaits the live checklist."
 echo 'App: out/Worklight.app'
 echo 'open out/Worklight.app'
-echo 'Manual hook installation: scripts/hooks.sh install'
+echo 'Hook setup: Worklight → Options → Connect agents'
 echo "Proof: $passed PASS, $skipped SKIP, $failed FAIL"
 [[ $failed == 0 ]]

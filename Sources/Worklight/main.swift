@@ -2,7 +2,16 @@ import AppKit
 import WorklightCore
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args.first == "--simulate", args.count == 2 {
+let hookHome = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory(),
+                   isDirectory: true)
+if args.first == "--observe-hook" {
+    if args.count == 4, let provider = HookProvider(rawValue: args[1]) {
+        // Hook failures must stay silent and must never change an agent's decision.
+        try? HookReceiver.receive(provider, expected: args[2], matcher: args[3], home: hookHome)
+    }
+} else if args.first == "--hooks" {
+    exit(runHookCommand(Array(args.dropFirst()), home: hookHome))
+} else if args.first == "--simulate", args.count == 2 {
     do {
         let scenario = try JSONDecoder().decode(Scenario.self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

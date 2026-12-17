@@ -1,4 +1,7 @@
-"""Passive hook receiver. Write only the structural fields consumed by Worklight."""
+"""Legacy receiver for hooks installed before Worklight bundled a native helper."""
+
+# Keep this entry point working for existing checkout-path hooks until users switch.
+
 import ctypes
 import datetime
 import fcntl

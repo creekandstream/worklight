@@ -59,27 +59,26 @@ open out/Worklight.app
 
 To run the build and automated checks, run `scripts/proof.sh`. Manual checks are in the [live checklist](LIVE-CHECKLIST.md).
 
-## Optional hooks
+## Connect your agents
 
-To install, run `scripts/hooks.sh install`. To remove, run `scripts/hooks.sh remove`.
+Open Worklight from the menu bar, choose **Options → Connect agents**, and click **Connect** on the row for Codex, Claude Code, Grok Build, or Gemini CLI. **Not found** means Worklight couldn’t find the CLI or its configuration directory. **Connected** rows offer **Disconnect**.
 
-Codex rollouts and Grok Build session events work without hooks. Installing hooks lets supported clients write local event receipts, including approval prompts.
+If a row says **Connected (legacy)**, click **Switch** to move its hooks from the repository checkout to the helper in `~/Library/Application Support/Worklight/`. The hooks keep working if you move or update the app.
+
+Restart affected clients after connecting, switching, or disconnecting. In Codex, review hook trust with `/hooks`.
+
+Codex rollouts and Grok Build session events also work with hooks disabled. Connected hooks report additional events, including approval prompts. Worklight backs up existing configuration before changing it and preserves unrelated settings.
+
+### Developer hook commands
+
+From a checkout, `scripts/hooks.sh` uses the same installer as the menu. It builds the app if the bundled helper is missing. Commands apply to all four providers by default and accept a provider name to target one.
 
 ```sh
 scripts/hooks.sh install
 scripts/hooks.sh status
 scripts/hooks.sh remove
+scripts/hooks.sh status codex
 ```
-
-The installer backs up your existing configuration files, then adds Worklight handlers to `~/.codex/hooks.json`, `~/.claude/settings.json`, `~/.grok/hooks/worklight.json`, and `~/.gemini/settings.json`. Removing the hooks deletes only those handlers and leaves unrelated settings in place.
-
-After installing:
-
-- Restart the affected clients.
-- Review hook trust in Codex (`/hooks`).
-- Keep the repository at the installed path until you remove the hooks.
-
-After removing, restart the affected clients.
 
 ## How it works and privacy
 

@@ -42,7 +42,7 @@ private final class SystemSoundPlayer {
     }
 }
 
-final class Settings: NSObject {
+final class Settings: NSObject, NSMenuDelegate {
     private static let loginKey = "startAtLogin"
     let defaults: UserDefaults
     private let soundPlayer: (String) -> Void
@@ -51,9 +51,17 @@ final class Settings: NSObject {
     var changed: (() -> Void)?
     private var editingColor: State?
     private let updates = UpdateCheck()
-    init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = SystemSoundPlayer().play) {
+    private let connections: AgentConnections
+
+    private struct ConnectionAction {
+        let provider: HookProvider
+        let change: HookChange?
+    }
+    init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = SystemSoundPlayer().play,
+         connections: AgentConnections = AgentConnections()) {
         self.defaults = defaults
         self.soundPlayer = soundPlayer
+        self.connections = connections
         super.init()
         defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420,
@@ -147,6 +155,9 @@ final class Settings: NSObject {
         choices(m, keepAwakeActive ? "Keep Mac awake (active)" : "Keep Mac awake", KeepAwakeMode.defaultsKey,
                 [("Off", KeepAwakeMode.off.rawValue), ("While agents are working", KeepAwakeMode.working.rawValue),
                  ("Always", KeepAwakeMode.always.rawValue)], selectedValue: keepAwakeMode.rawValue)
+        let agents = NSMenu(title: "Connect agents")
+        agents.delegate = self
+        m.addItem(withTitle: agents.title, action: nil, keyEquivalent: "").submenu = agents
         let login = item("Start at login", #selector(toggleLogin))
         login.state = defaults.bool(forKey: Self.loginKey) ? .on : .off
         m.addItem(login)
@@ -156,6 +167,52 @@ final class Settings: NSObject {
         m.addItem(withTitle: "Quit Worklight", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return m
     }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        for provider in HookProvider.allCases {
+            let name = provider.agent.rawValue
+            do {
+                let status = try connections.status(provider)
+                let title = "\(name) · \(status.rawValue)"
+                switch status {
+                case .notFound:
+                    menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+                case .notConnected:
+                    menu.addItem(connectionItem(title + " · Connect", provider, .install))
+                case .connected:
+                    menu.addItem(connectionItem(title + " · Disconnect", provider, .remove))
+                case .legacy:
+                    menu.addItem(connectionItem(title + " · Switch", provider, .install))
+                    menu.addItem(connectionItem("Disconnect \(name)", provider, .remove))
+                }
+            } catch {
+                menu.addItem(connectionItem("\(name) · Configuration error", provider, nil))
+            }
+        }
+    }
+
+    private func connectionItem(_ title: String, _ provider: HookProvider, _ change: HookChange?) -> NSMenuItem {
+        item(title, #selector(changeConnection), data: ConnectionAction(provider: provider, change: change))
+    }
+
+    @objc private func changeConnection(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? ConnectionAction else { return }
+        do {
+            if let change = action.change {
+                try connections.change(action.provider, change)
+            } else {
+                _ = try connections.status(action.provider)
+            }
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Worklight couldn’t update \(action.provider.agent.rawValue) hooks"
+            alert.informativeText = error.localizedDescription
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
     @objc private func flip(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         defaults.set(!defaults.bool(forKey: key), forKey: key); changed?()

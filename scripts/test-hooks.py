@@ -3,14 +3,22 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
-    home = Path(tmp)
-    env = dict(os.environ, HOME=tmp)
+    folder = Path(tmp)
+    home = folder / "Fixture's home"
+    home.mkdir()
+    env = dict(os.environ, HOME=str(home), PATH="/usr/bin:/bin")
+    app = folder / "Before move.app"
+    shutil.copytree(Path(sys.argv[1]).resolve().parents[2], app)
+    binary = app / "Contents/MacOS/Worklight"
+    helper = home / "Library/Application Support/Worklight/worklight-hook"
+    providers = ["codex", "claude", "grok", "gemini"]
     configs = [home / ".codex/hooks.json", home / ".claude/settings.json", home / ".grok/hooks/worklight.json"]
     gemini = home / ".gemini/settings.json"
     orig = b'{ "keep": true, "hooks": {"Stop": []} }\n'
@@ -22,25 +30,78 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
         path.parent.mkdir(parents=True)
         path.write_bytes(original)
 
-    def run(action):
-        return subprocess.check_output([str(ROOT / "scripts/hooks.sh"), action], env=env, text=True)
+    def run(action, *args):
+        return subprocess.check_output([binary, "--hooks", action, *args], env=env, text=True)
+
+    def expect_status(status):
+        assert run("status").splitlines() == [f"{provider} {status}" for provider in providers]
 
     def backups():
         return sorted(home.glob(".*/**/*.worklight-backup-*"))
 
-    assert run("status").count("absent") == len(configs)
-    print(run("install"), end="")
-    assert run("status").count("installed") == len(configs)
+    expect_status("Not connected")
+    for config, provider, original in zip(configs, providers, originals):
+        for malformed in (b'{"hooks":', b'{"hooks": {},}', b'{"hooks": []}'):
+            config.write_bytes(malformed)
+            for action in ("status", "install", "remove"):
+                refused = subprocess.run([binary, "--hooks", action, provider], capture_output=True, env=env)
+                assert refused.returncode != 0 and b"Malformed hook configuration" in refused.stderr
+                assert config.read_bytes() == malformed
+            assert not backups() and not helper.exists()
+        config.write_bytes(original)
+    print("All four providers refused malformed configs without writes")
+
+    # Exercise the developer entry point for one provider and the app command for the others.
+    result = subprocess.check_output([ROOT / "scripts/hooks.sh", "install", "codex"], env=env, text=True)
+    assert result.strip() == "codex Connected"
+    for provider, path, original in zip(providers[1:], configs[1:], originals[1:]):
+        assert path.read_bytes() == original
+        assert run("install", provider).strip() == f"{provider} Connected"
+    expect_status("Connected")
+    assert helper.is_file() and helper.stat().st_mode & 0o777 == 0o700
+    assert helper.read_bytes() == (app / "Contents/Helpers/worklight-hook").read_bytes()
     installed = [p.read_bytes() for p in configs]
-    gemini_settings = json.loads(gemini.read_bytes())
+    gemini_settings = json.loads(installed[-1])
     for key in ("general", "hooksConfig"):
         assert gemini_settings[key] == gemini_original[key]
     assert gemini_settings["hooks"]["BeforeAgent"][0] == gemini_original["hooks"]["BeforeAgent"][0]
     history = backups()
     assert sorted(p.read_bytes() for p in history) == sorted(originals)
     assert all(p.stat().st_mode & 0o777 == 0o600 for p in history)
-    assert run("install").count("already installed") == len(configs)
+    run("install")
     assert backups() == history and [p.read_bytes() for p in configs] == installed
+
+    # Use the original install marker format and repo-path commands, including shell quoting.
+    legacy_path = folder / "Old checkout's folder/scripts/observe.py"
+    legacy_configs = []
+    for config in configs:
+        settings = json.loads(config.read_bytes())
+        entries = []
+        for event, groups in settings["hooks"].items():
+            for group in groups:
+                for hook in group["hooks"]:
+                    command = shlex.split(hook["command"])
+                    if command[0] == str(helper):
+                        assert command[1] == "--observe-hook"
+                        hook["command"] = shlex.join(["/usr/bin/python3", "-IB", str(legacy_path), *command[2:]])
+                        entries.append([event, group])
+        marker = config.with_name("." + config.name + ".worklight-install")
+        state = json.loads(marker.read_bytes())
+        marker.write_text(json.dumps({**state, "entries": entries}))
+        config.write_text(json.dumps(settings))
+        legacy_configs.append(config.read_bytes())
+    expect_status("Connected (legacy)")
+    run("install")
+    expect_status("Connected")
+    assert [p.read_bytes() for p in configs] == installed
+    assert sorted(p.read_bytes() for p in set(backups()) - set(history)) == sorted(legacy_configs)
+    print("All four repo-path installs detected and migrated with a fresh backup")
+
+    moved_app = folder / "After move.app"
+    app.rename(moved_app)
+    assert not app.exists()
+    binary = moved_app / "Contents/MacOS/Worklight"
+    expect_status("Connected")
     owners = {}
     for path, event, matcher, session_key, executable, agent in [
         (configs[0], "PermissionRequest", None, "session_id", "codex", "Codex"),
@@ -123,16 +184,21 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
         scenario.write_text(json.dumps({"now": latest["at"], "events": [
             {"agent": h["agent"], "stream": h["id"], "at": h["at"], "hook": h} for h in history_rows
         ]}))
-        snapshot = json.loads(subprocess.check_output([sys.argv[1], "--simulate", str(scenario)], env=env))
+        snapshot = json.loads(subprocess.check_output([binary, "--simulate", str(scenario)], env=env))
         rows = [(r["agent"], r["project"], r["state"]) for r in snapshot["rows"]]
         expected_rows = [("Gemini CLI", "repo", expected)] if expected else []
         assert rows == expected_rows, (event, notification, rows, expected_rows)
     print("Gemini hooks: Working, Needs you, resolution, Done, SessionEnd, and local token count verified")
 
-    print(run("remove"), end="")
+    print("All four installed hook commands ran after moving the app")
+    history = backups()
+    run("remove")
     assert [p.read_bytes() for p in configs] == originals
-    assert run("remove").count("absent") == len(configs)
-    assert run("status").count("absent") == len(configs)
+    assert sorted(p.read_bytes() for p in set(backups()) - set(history)) == sorted(installed)
+    history = backups()
+    run("remove")
+    assert backups() == history
+    expect_status("Not connected")
     for path in configs:
         path.unlink()
     run("install")
@@ -150,3 +216,12 @@ with tempfile.TemporaryDirectory(prefix="worklight-proof-") as tmp:
     assert json.loads(gemini.read_bytes()) == {**gemini_original, "general": {"previewFeatures": False},
                                              "hooks": {"BeforeAgent": gemini_original["hooks"]["BeforeAgent"]}}
     print("Temporary HOME: backups, idempotence, sanitized receipts, agent ancestry, exact restoration and intervening edits verified")
+
+    # A copied legacy configuration may arrive without its original install marker.
+    legacy_settings = json.loads(legacy_configs[0])
+    configs[0].write_text(json.dumps(legacy_settings))
+    assert run("status", "codex").strip() == "codex Connected (legacy)"
+    run("install", "codex")
+    run("remove", "codex")
+    assert json.loads(configs[0].read_bytes()) == json.loads(orig)
+    print("Legacy hooks without a marker can also be migrated and removed")
