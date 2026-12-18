@@ -67,7 +67,7 @@ struct WorklightPopover: View {
     private func headroomColor(for remaining: Int) -> Color {
         if remaining < 15 { return .red }
         if remaining <= 30 { return .orange }
-        return .green
+        return Color.green.opacity(0.70)
     }
 
     private func usageTooltip(for row: UsageRow) -> String {

@@ -22,6 +22,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
     private var animation: Timer?, frame = 0
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
+    private var globalEventMonitor: Any?
+    private var localEventMonitor: Any?
     private var appliedQuota: Int?
     private var origins: [String: NSRunningApplication] = [:]
     private var center: UNUserNotificationCenter?
@@ -40,18 +42,24 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             self?.refresh()
         }
         logStatus("created status item")
-        popover.behavior = .transient
+        popover.behavior = .applicationDefined
+        popover.animates = false
         popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: WorklightPopover(
             state: popoverState, settings: settings,
             icon: { [weak self] agent in self?.glyph(for: GlyphKey(agent: agent)) ?? NSImage() },
-            focus: { [weak self] row in self?.activate(row); self?.popover.performClose(nil) },
+            focus: { [weak self] row in self?.activate(row); self?.closePopover() },
             toggleKeepAwake: { [weak self] in self?.toggleKeepAwake() },
             refresh: { [weak self] in self?.refreshRequested() },
             openSettings: { [weak self] in self?.showSettings() },
             quit: { NSApp.terminate(nil) }))
+        status?.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         status?.button?.target = self
         status?.button?.action = #selector(togglePopover)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appDidResignActive),
+            name: NSApplication.didResignActiveNotification, object: nil
+        )
         settings.changed = { [weak self] in self?.settingsChanged() }
         if !demo { settings.migrateConnectionsAtLaunch() }
         if !demo && Bundle.main.bundleIdentifier != nil {
@@ -94,6 +102,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         refresh(updatePower: true); monitor.start()
     }
     func applicationWillTerminate(_ notification: Notification) {
+        stopPopoverEventMonitors()
         keepAwake.update(mode: .off, working: false, now: ProcessInfo.processInfo.systemUptime, quit: true)
     }
     @objc private func woke() {
@@ -192,13 +201,22 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
     }
 
     @objc private func togglePopover() {
-        if popover.isShown { popover.performClose(nil); return }
+        if popover.isShown {
+            closePopover()
+            return
+        }
         guard let button = status?.button else { return }
         let now = Date().timeIntervalSince1970
         monitor.checkOwners(at: now)
         doneSeenAt = now
         refresh(updateMenu: true, updatePower: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        button.highlight(true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, self.popover.isShown else { return }
+            self.status?.button?.highlight(true)
+        }
+        startPopoverEventMonitors()
         if !demo { usagePoller.refreshIfStale() }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.refresh(updateMenu: true)
@@ -208,9 +226,67 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         menuTimer = timer
     }
 
+    private func closePopover() {
+        stopPopoverEventMonitors()
+        if popover.isShown {
+            popover.close()
+        }
+        status?.button?.highlight(false)
+    }
+
+    @objc private func appDidResignActive() {
+        if popover.isShown { closePopover() }
+    }
+
+    private func startPopoverEventMonitors() {
+        stopPopoverEventMonitors()
+        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            guard let self = self, self.popover.isShown else { return }
+            self.closePopover()
+        }
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp, .keyDown]) { [weak self] event in
+            guard let self = self, self.popover.isShown else { return event }
+            if event.type == .keyDown {
+                if event.keyCode == 53 { // Escape
+                    self.closePopover()
+                    return nil
+                }
+                return event
+            }
+            if event.type == .leftMouseUp || event.type == .rightMouseUp {
+                if let buttonWindow = self.status?.button?.window, event.window == buttonWindow {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self = self, self.popover.isShown else { return }
+                        self.status?.button?.highlight(true)
+                    }
+                }
+                return event
+            }
+            let popoverWindow = self.popover.contentViewController?.view.window
+            let statusWindow = self.status?.button?.window
+            if event.window != popoverWindow && event.window != statusWindow {
+                self.closePopover()
+            }
+            return event
+        }
+    }
+
+    private func stopPopoverEventMonitors() {
+        if let monitor = globalEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalEventMonitor = nil
+        }
+        if let monitor = localEventMonitor {
+            NSEvent.removeMonitor(monitor)
+            localEventMonitor = nil
+        }
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        stopPopoverEventMonitors()
         menuTimer?.invalidate()
         menuTimer = nil
+        status?.button?.highlight(false)
     }
 
     private func refreshRequested() {
@@ -222,7 +298,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
     }
 
     private func showSettings() {
-        popover.performClose(nil)
+        closePopover()
         if settingsWindow == nil {
             let view = WorklightSettingsView(settings: settings, authorize: { [weak self] in
                 self?.center?.requestAuthorization(options: [.alert]) { _, _ in }

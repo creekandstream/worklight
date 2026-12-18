@@ -329,7 +329,7 @@ func renderQuotaBar(_ image: NSImage, remaining: Int) -> NSImage {
         outline.fill()
         NSGraphicsContext.saveGraphicsState()
         outline.addClip()
-        (remaining <= 10 ? NSColor.systemOrange : NSColor.systemGreen).setFill()
+        (remaining <= 10 ? NSColor.systemOrange : NSColor.systemGreen.withAlphaComponent(0.70)).setFill()
         NSBezierPath(rect: NSRect(x: track.minX, y: track.minY,
                                   width: track.width * CGFloat(remaining) / 100, height: track.height)).fill()
         NSGraphicsContext.restoreGraphicsState()
