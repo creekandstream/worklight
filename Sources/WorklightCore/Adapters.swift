@@ -25,11 +25,11 @@ public struct Payload: Decodable {
 public struct Limits: Decodable {
     let primary: Window?, secondary: Window?, limit_id: String?
 }
-public struct Window: Decodable {
+public struct Window: Decodable, Equatable {
     public let used_percent: Double, window_minutes: Int, resets_at: Double
     public var remaining: Int { Int((100 - used_percent).rounded()) }
 }
-public struct Usage {
+public struct Usage: Equatable {
     public let at: Double
     private let windows: [Window]
     public init?(_ record: Record, at: Double) {

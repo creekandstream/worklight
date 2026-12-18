@@ -115,8 +115,10 @@ final class SessionMenuView: NSView {
 }
 
 final class UsageMenuView: NSView {
+    private var heading = "Codex usage"
     private var updated = ""
     private var windows: [(name: String, row: UsageRow)] = []
+    private var showTopDivider = false
 
     override init(frame: NSRect) {
         super.init(frame: NSRect(x: 0, y: 0, width: itemWidth, height: 62))
@@ -127,17 +129,31 @@ final class UsageMenuView: NSView {
     required init?(coder: NSCoder) { nil }
 
     func update(_ usage: UsageReading, now: Double) {
-        updated = usage.updated(now: now) ?? ""
-        windows = UsagePeriod.allCases.map { ($0.title, usage.row($0, now: now)) }
-        let tips = windows.compactMap { $0.row.tooltip }
+        update(.codexLocal(usage), now: now, showTopDivider: false)
+    }
+
+    func update(_ reading: ProviderUsageReading, now: Double, showTopDivider: Bool = false) {
+        self.heading = reading.heading
+        self.updated = reading.updated(now: now) ?? ""
+        self.windows = reading.rows(now: now)
+        self.showTopDivider = showTopDivider
+        let targetHeight = CGFloat(26 + max(1, windows.count) * 18) + (showTopDivider ? 6 : 0)
+        if frame.size.height != targetHeight || frame.size.width != itemWidth {
+            frame.size = NSSize(width: itemWidth, height: targetHeight)
+        }
+        var tips: [String] = []
+        if let providerTip = reading.tooltip, !providerTip.isEmpty { tips.append(providerTip) }
+        for tip in windows.compactMap({ $0.row.tooltip }) where !tips.contains(tip) {
+            tips.append(tip)
+        }
         toolTip = tips.isEmpty ? nil : tips.joined(separator: "\n")
         let details = windows.map { name, row in
             let percent = row.remaining.map { "\($0)% remaining, " } ?? ""
             let reason = row.tooltip.map { ", \($0)" } ?? ""
             return "\(name), \(percent)\(row.text)\(reason)"
         }
-        let heading = updated.isEmpty ? ["Codex usage"] : ["Codex usage", updated]
-        setAccessibilityLabel((heading + details).joined(separator: ", "))
+        let headerParts = updated.isEmpty ? [heading] : [heading, updated]
+        setAccessibilityLabel((headerParts + details).joined(separator: ", "))
         needsDisplay = true
     }
 
@@ -151,12 +167,17 @@ final class UsageMenuView: NSView {
         let font = NSFont.systemFont(ofSize: 11)
         let secondary = NSColor.secondaryLabelColor
         let right = bounds.width - inset
-        drawMenuText("Codex usage", in: NSRect(x: inset, y: 42, width: 115, height: 17),
+        if showTopDivider {
+            NSColor.separatorColor.setFill()
+            NSRect(x: inset, y: bounds.height - 3, width: bounds.width - 2 * inset, height: 0.5).fill()
+        }
+        let headerY = bounds.height - (showTopDivider ? 26 : 20)
+        drawMenuText(heading, in: NSRect(x: inset, y: headerY, width: 140, height: 17),
                      font: .systemFont(ofSize: 12, weight: .medium), color: .labelColor)
-        drawMenuText(updated, in: NSRect(x: right - 140, y: 42, width: 140, height: 17),
+        drawMenuText(updated, in: NSRect(x: right - 140, y: headerY, width: 140, height: 17),
                      font: font, color: secondary, alignment: .right)
         for (index, window) in windows.enumerated() {
-            let y = CGFloat(23 - index * 18)
+            let y = headerY - 19 - CGFloat(index) * 18
             drawMenuText(window.name, in: NSRect(x: inset, y: y, width: 56, height: 17), font: font, color: secondary)
             if let remaining = window.row.remaining {
                 let bar = NSRect(x: inset + 58, y: y + 5, width: 76, height: 7)

@@ -7,13 +7,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private let menu = NSMenu()
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
+    private lazy var usagePoller = UsagePoller(home: FileManager.default.homeDirectoryForCurrentUser)
     private let keepAwake = KeepAwakeController(power: SystemPowerAssertions())
-    private var usage: UsageReading?, animation: Timer?, frame = 0
+    private var localCodexUsage: UsageReading?, liveUsage: [UsageProvider: ProviderUsage] = [:]
+    private var animation: Timer?, frame = 0
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
     private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
     private let emptySessions = NSMenuItem(title: "No active sessions", action: nil, keyEquivalent: "")
-    private var usageItem: NSMenuItem?
+    private var showUsageSection = false
+    private var usageItems: [(provider: UsageProvider, item: NSMenuItem)] = []
     private var usageSeparator = NSMenuItem.separator()
     private weak var highlightedView: NSView?
     private var center: UNUserNotificationCenter?
@@ -45,13 +48,23 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         monitor.update = { [weak self] alerts, usage, _ in
             guard let self = self else { return }
             let now = Date().timeIntervalSince1970
-            self.usage = usage
+            self.localCodexUsage = usage
             let rows = self.monitor.model.display(at: now).rows
             // A request already resolved within this read has nothing left to review.
             for alert in alerts where rows.contains(where: { $0.id == alert.id && $0.agent == alert.agent && $0.state == alert.state }) {
                 self.deliver(alert)
             }
             self.refresh(updateMenu: self.menuTimer != nil, updatePower: true)
+        }
+        if !demo {
+            usagePoller.onUpdate = { [weak self] snapshots in
+                guard let self = self else { return }
+                self.liveUsage = snapshots
+                if self.menuTimer != nil {
+                    self.refresh(updateMenu: true)
+                }
+            }
+            usagePoller.start()
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
         refresh(updatePower: true); monitor.start()
@@ -61,6 +74,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     }
     @objc private func woke() {
         monitor.model.expire(at: Date().timeIntervalSince1970); refresh(updatePower: true); monitor.wake()
+        if !demo { usagePoller.wake() }
     }
     private func glyph(for key: GlyphKey) -> NSImage {
         if let image = glyphs[key] { return image }
@@ -131,14 +145,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
     private func rebuildMenu(showUsage: Bool, options: NSMenu) {
         menu.removeAllItems()
         sessionItems.removeAll()
+        usageItems.removeAll()
+        showUsageSection = showUsage
         menu.addItem(emptySessions)
-        usageItem = nil
         if showUsage {
             usageSeparator = .separator()
+            usageSeparator.isHidden = true
             menu.addItem(usageSeparator)
-            let details = menu.addItem(withTitle: "Codex usage", action: nil, keyEquivalent: "")
-            details.view = UsageMenuView(frame: .zero)
-            usageItem = details
         }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = options
@@ -148,6 +161,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         let now = Date().timeIntervalSince1970
         doneSeenAt = now
         refresh(updateMenu: true)
+        if !demo && settings.defaults.bool(forKey: "usage") {
+            usagePoller.refreshIfStale()
+        }
         menuTimer?.invalidate()
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.refresh(updateMenu: true)
@@ -195,12 +211,50 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             sessionItems[identity] = item
         }
     }
+    private func resolvedUsageReadings() -> [ProviderUsageReading] {
+        var readings: [ProviderUsageReading] = []
+        let codexInstalled = !demo && usagePoller.codexInstalled
+        for provider in UsageProvider.allCases {
+            if provider == .codex {
+                if let reading = resolveCodexUsage(live: liveUsage[.codex], local: localCodexUsage,
+                                                   codexInstalled: codexInstalled) {
+                    readings.append(reading)
+                }
+            } else if let snapshot = liveUsage[provider] {
+                readings.append(.snapshot(snapshot))
+            }
+        }
+        return readings
+    }
+
     private func refreshUsage(now: Double) {
-        guard let item = usageItem, let view = item.view as? UsageMenuView else { return }
-        let hidden = usage == nil
-        usageSeparator.isHidden = hidden
-        if item.isHidden != hidden { item.isHidden = hidden }
-        if let usage = usage { view.update(usage, now: now) }
+        guard showUsageSection else { return }
+        let readings = resolvedUsageReadings()
+        let hidden = readings.isEmpty
+        if usageSeparator.isHidden != hidden { usageSeparator.isHidden = hidden }
+        let wantedProviders = readings.map(\.provider)
+        let currentProviders = usageItems.map(\.provider)
+        if wantedProviders != currentProviders {
+            for entry in usageItems { menu.removeItem(entry.item) }
+            usageItems.removeAll()
+            let anchor = menu.index(of: usageSeparator)
+            if anchor >= 0 {
+                for (offset, reading) in readings.enumerated() {
+                    let item = NSMenuItem(title: reading.heading, action: nil, keyEquivalent: "")
+                    let view = UsageMenuView(frame: .zero)
+                    view.update(reading, now: now, showTopDivider: offset > 0)
+                    item.view = view
+                    menu.insertItem(item, at: anchor + 1 + offset)
+                    usageItems.append((reading.provider, item))
+                }
+            }
+        } else {
+            for (offset, (reading, entry)) in zip(readings, usageItems).enumerated() {
+                if let view = entry.item.view as? UsageMenuView {
+                    view.update(reading, now: now, showTopDivider: offset > 0)
+                }
+            }
+        }
     }
     @objc private func openRow(_ item: NSMenuItem) {
         guard let r = item.representedObject as? Row else { return }

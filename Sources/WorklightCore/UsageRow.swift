@@ -1,12 +1,12 @@
 import Foundation
 
-public enum UsageProblem: String {
+public enum UsageProblem: String, Equatable {
     case missingFolder = "Codex sessions folder not found"
     case unreadableFolder = "Codex sessions folder unreadable"
     case noUsableRecord = "No usable Codex rate-limit record"
 }
 
-public enum UsageReading {
+public enum UsageReading: Equatable {
     case snapshot(Usage)
     case problem(UsageProblem)
 

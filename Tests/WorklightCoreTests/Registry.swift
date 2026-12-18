@@ -25,5 +25,11 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "reset Codex usage row", run: checkResetUsageRow),
     RegisteredCheck(name: "not started Codex usage row", run: checkNotStartedUsageRow),
     RegisteredCheck(name: "unknown Codex usage rows and read reasons", run: checkUnknownUsageRows),
+    RegisteredCheck(name: "Codex live RPC usage and local JSONL fallback", run: checkCodexLiveRPCUsage),
+    RegisteredCheck(name: "Antigravity agy usage JSON parsing", run: checkAntigravityUsageParsing),
+    RegisteredCheck(name: "Grok ACP billing RPC and CLI JSON usage parsing", run: checkGrokUsageParsing),
+    RegisteredCheck(name: "Claude PTY usage parsing and missing-auth handling", run: checkClaudePTYUsageParsing),
+    RegisteredCheck(name: "Muse Code usage JSON parsing and empty-window handling", run: checkMuseUsageParsing),
+    RegisteredCheck(name: "provider binary discovery and poll backoff policy", run: checkBinaryLocatorAndPollBackoff),
     RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),
 ]

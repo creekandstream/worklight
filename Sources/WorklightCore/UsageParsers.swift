@@ -1,0 +1,739 @@
+import Foundation
+
+public enum BinaryLocator {
+    public static func candidatePaths(for provider: UsageProvider, home: URL, pathEnv: String? = nil) -> [String] {
+        let envPath = pathEnv ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
+        let binaryName: String
+        var fixed: [String]
+        switch provider {
+        case .codex:
+            binaryName = "codex"
+            fixed = [
+                home.appendingPathComponent(".local/bin/codex").path,
+                "/opt/homebrew/bin/codex",
+                "/usr/local/bin/codex"
+            ]
+        case .antigravity:
+            binaryName = "agy"
+            fixed = [
+                home.appendingPathComponent(".local/bin/agy").path,
+                "/opt/homebrew/bin/agy",
+                "/usr/local/bin/agy"
+            ]
+        case .grok:
+            binaryName = "grok"
+            fixed = [
+                home.appendingPathComponent(".grok/bin/grok").path,
+                home.appendingPathComponent(".local/bin/grok").path,
+                "/opt/homebrew/bin/grok",
+                "/usr/local/bin/grok"
+            ]
+        case .claude:
+            binaryName = "claude"
+            fixed = [
+                home.appendingPathComponent(".local/bin/claude").path,
+                home.appendingPathComponent(".claude/local/claude").path,
+                "/opt/homebrew/bin/claude",
+                "/usr/local/bin/claude"
+            ]
+        case .muse:
+            binaryName = "muse"
+            fixed = [
+                home.appendingPathComponent(".local/bin/muse").path,
+                home.appendingPathComponent(".muse/bin/muse").path,
+                "/opt/homebrew/bin/muse",
+                "/usr/local/bin/muse"
+            ]
+        }
+        for segment in envPath.split(separator: ":") where !segment.isEmpty {
+            let dir = String(segment)
+            let joined = URL(fileURLWithPath: dir, isDirectory: true).appendingPathComponent(binaryName).path
+            fixed.append(joined)
+        }
+        var seen = Set<String>()
+        return fixed.filter { seen.insert($0).inserted }
+    }
+
+    public static func locate(_ provider: UsageProvider, home: URL, pathEnv: String? = nil,
+                              fileManager: FileManager = .default) -> String? {
+        for path in candidatePaths(for: provider, home: home, pathEnv: pathEnv) {
+            var isDir: ObjCBool = false
+            if fileManager.fileExists(atPath: path, isDirectory: &isDir),
+               !isDir.boolValue,
+               fileManager.isExecutableFile(atPath: path) {
+                return path
+            }
+        }
+        return nil
+    }
+}
+
+public func isRateLimitText(_ text: String) -> Bool {
+    let lower = text.lowercased()
+    return lower.contains("429")
+        || lower.contains("rate limit")
+        || lower.contains("rate_limit")
+        || lower.contains("too many requests")
+        || lower.contains("resource_exhausted")
+}
+
+private func parseISO8601(_ value: String?) -> Double? {
+    guard let raw = value?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    if let date = fractional.date(from: raw) { return date.timeIntervalSince1970 }
+    let standard = ISO8601DateFormatter()
+    standard.formatOptions = [.withInternetDateTime]
+    if let date = standard.date(from: raw) { return date.timeIntervalSince1970 }
+    return nil
+}
+
+private func normalizeEpoch(_ raw: Double?) -> Double? {
+    guard let value = raw, value.isFinite, value > 0 else { return nil }
+    return value > 10_000_000_000 ? value / 1000.0 : value
+}
+
+private func remainingFromUsed(_ used: Double) -> Int? {
+    guard used.isFinite, (0...100).contains(used) else { return nil }
+    return max(0, min(100, Int((100.0 - used).rounded())))
+}
+
+private func remainingFromFraction(_ fraction: Double) -> Int? {
+    guard fraction.isFinite, (0...1.0001).contains(fraction) else { return nil }
+    return max(0, min(100, Int((fraction * 100.0).rounded())))
+}
+
+// MARK: - Codex (codex app-server JSON-RPC)
+
+private struct CodexRPCEnvelope: Decodable {
+    let result: CodexRateLimitsResult?
+    let rateLimits: CodexRateLimitSet?
+    let rateLimitsByLimitId: [String: CodexRateLimitSet]?
+}
+
+private struct CodexRateLimitsResult: Decodable {
+    let rateLimits: CodexRateLimitSet?
+    let rateLimitsByLimitId: [String: CodexRateLimitSet]?
+}
+
+private struct CodexRateLimitSet: Decodable {
+    let limitId: String?
+    let limit_id: String?
+    let primary: CodexRPCWindow?
+    let secondary: CodexRPCWindow?
+    let planType: String?
+}
+
+private struct CodexRPCWindow: Decodable {
+    let usedPercent: Double?
+    let used_percent: Double?
+    let windowDurationMins: Int?
+    let window_minutes: Int?
+    let resetsAt: Double?
+    let resets_at: Double?
+
+    var used: Double? { usedPercent ?? used_percent }
+    var minutes: Int? { windowDurationMins ?? window_minutes }
+    var resetEpoch: Double? { normalizeEpoch(resetsAt ?? resets_at) }
+}
+
+public func parseCodexRateLimitsRPC(_ data: Data, now: Double) -> ProviderUsage? {
+    guard let envelope = try? JSONDecoder().decode(CodexRPCEnvelope.self, from: data) else { return nil }
+    let direct = envelope.result?.rateLimits ?? envelope.rateLimits
+    let byId = envelope.result?.rateLimitsByLimitId ?? envelope.rateLimitsByLimitId
+    let chosen: CodexRateLimitSet?
+    if let d = direct, (d.limitId ?? d.limit_id) == nil || (d.limitId ?? d.limit_id) == "codex" {
+        chosen = d
+    } else if let c = byId?["codex"] {
+        chosen = c
+    } else {
+        chosen = direct
+    }
+    guard let set = chosen else { return nil }
+
+    let candidates = [set.primary, set.secondary].compactMap { $0 }
+    var fiveHour: QuotaWindow?
+    var weekly: QuotaWindow?
+    for candidate in candidates {
+        guard let used = candidate.used, let remaining = remainingFromUsed(used),
+              let minutes = candidate.minutes else { continue }
+        if minutes == UsagePeriod.fiveHour.rawValue {
+            fiveHour = QuotaWindow(label: UsagePeriod.fiveHour.title, remainingPercent: remaining, resetsAt: candidate.resetEpoch)
+        } else if minutes == UsagePeriod.weekly.rawValue {
+            weekly = QuotaWindow(label: UsagePeriod.weekly.title, remainingPercent: remaining, resetsAt: candidate.resetEpoch)
+        }
+    }
+    guard fiveHour != nil || weekly != nil else { return nil }
+    let windows = [
+        fiveHour ?? QuotaWindow(label: UsagePeriod.fiveHour.title, remainingPercent: nil),
+        weekly ?? QuotaWindow(label: UsagePeriod.weekly.title, remainingPercent: nil)
+    ]
+    let tip = set.planType.map { "Codex \($0.capitalized) (live)" }
+    return ProviderUsage(provider: .codex, at: now, windows: windows, tooltip: tip, source: "live")
+}
+
+// MARK: - Antigravity (agy usage --json)
+
+private struct AgyUsageEnvelope: Decodable {
+    let status: String?
+    let response: String?
+    let command: AgyCommand?
+}
+
+private struct AgyCommand: Decodable {
+    let name: String?
+    let data: AgyUsageData?
+}
+
+private struct AgyUsageData: Decodable {
+    let groups: [AgyGroup]?
+}
+
+private struct AgyGroup: Decodable {
+    let name: String?
+    let buckets: [AgyBucket]?
+}
+
+private struct AgyBucket: Decodable {
+    let id: String?
+    let name: String?
+    let window: String?
+    let remaining_fraction: Double?
+    let reset_time: String?
+}
+
+private struct AgyCandidate {
+    let group: String
+    let remaining: Int
+    let fraction: Double
+    let resetsAt: Double?
+}
+
+private func agyBucketPeriod(_ bucket: AgyBucket) -> UsagePeriod? {
+    let w = (bucket.window ?? "").lowercased()
+    let id = (bucket.id ?? "").lowercased()
+    let name = (bucket.name ?? "").lowercased()
+    if w == "5h" || w == "5_hour" || w == "five_hour" || id.contains("5h") || name.contains("five hour") || name.contains("5-hour") {
+        return .fiveHour
+    }
+    if w == "weekly" || w == "7d" || id.contains("weekly") || name.contains("weekly") {
+        return .weekly
+    }
+    return nil
+}
+
+private func selectMostConstrained(_ candidates: [AgyCandidate]) -> AgyCandidate? {
+    candidates.min { a, b in
+        if a.fraction != b.fraction { return a.fraction < b.fraction }
+        if (a.resetsAt != nil) != (b.resetsAt != nil) { return a.resetsAt != nil }
+        return false
+    }
+}
+
+public func parseAntigravityUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
+    guard let envelope = try? JSONDecoder().decode(AgyUsageEnvelope.self, from: data) else { return nil }
+    if let status = envelope.status, status.uppercased() != "SUCCESS" { return nil }
+
+    var fiveHourCandidates: [AgyCandidate] = []
+    var weeklyCandidates: [AgyCandidate] = []
+    var groupSummaries: [String] = []
+
+    if let groups = envelope.command?.data?.groups, !groups.isEmpty {
+        for group in groups {
+            let groupName = group.name ?? "Models"
+            var groupParts: [String] = []
+            for bucket in group.buckets ?? [] {
+                guard let period = agyBucketPeriod(bucket),
+                      let fraction = bucket.remaining_fraction,
+                      let remaining = remainingFromFraction(fraction) else { continue }
+                let resetsAt = parseISO8601(bucket.reset_time)
+                let candidate = AgyCandidate(group: groupName, remaining: remaining, fraction: fraction, resetsAt: resetsAt)
+                if period == .fiveHour {
+                    fiveHourCandidates.append(candidate)
+                    groupParts.append("\(remaining)% (5h)")
+                } else {
+                    weeklyCandidates.append(candidate)
+                    groupParts.append("\(remaining)% (weekly)")
+                }
+            }
+            if !groupParts.isEmpty {
+                groupSummaries.append("\(groupName): \(groupParts.joined(separator: ", "))")
+            }
+        }
+    } else if let response = envelope.response, !response.isEmpty {
+        for line in response.components(separatedBy: .newlines) {
+            let columns = line.components(separatedBy: "\t")
+            guard columns.count >= 3 else { continue }
+            let groupName = columns[0].trimmingCharacters(in: .whitespaces)
+            let bucketName = columns[1].lowercased()
+            let pctString = columns[2].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")
+            guard let pct = Double(pctString), (0...100).contains(pct) else { continue }
+            let remaining = max(0, min(100, Int(pct.rounded())))
+            let resetsAt = columns.count >= 4 ? parseISO8601(columns[3]) : nil
+            let candidate = AgyCandidate(group: groupName, remaining: remaining, fraction: pct / 100.0, resetsAt: resetsAt)
+            if bucketName.contains("five hour") || bucketName.contains("5-hour") || bucketName.contains("5h") {
+                fiveHourCandidates.append(candidate)
+            } else if bucketName.contains("weekly") {
+                weeklyCandidates.append(candidate)
+            }
+        }
+    }
+
+    var windows: [QuotaWindow] = []
+    if let five = selectMostConstrained(fiveHourCandidates) {
+        windows.append(QuotaWindow(label: UsagePeriod.fiveHour.title, remainingPercent: five.remaining, resetsAt: five.resetsAt))
+    }
+    if let week = selectMostConstrained(weeklyCandidates) {
+        windows.append(QuotaWindow(label: UsagePeriod.weekly.title, remainingPercent: week.remaining, resetsAt: week.resetsAt))
+    }
+    guard !windows.isEmpty else { return nil }
+    let tooltip = groupSummaries.count > 1 ? groupSummaries.joined(separator: "\n") : groupSummaries.first
+    return ProviderUsage(provider: .antigravity, at: now, windows: windows, tooltip: tooltip, source: "cli")
+}
+
+// MARK: - Grok (grok agent stdio _x.ai/billing + grok usage --json fallback)
+
+private struct GrokBillingEnvelope: Decodable {
+    let result: GrokBillingResult?
+    let config: GrokBillingConfig?
+    let subscription_tier: String?
+    let subscriptionTier: String?
+}
+
+private struct GrokBillingResult: Decodable {
+    let config: GrokBillingConfig?
+    let subscription_tier: String?
+    let subscriptionTier: String?
+}
+
+private struct GrokBillingConfig: Decodable {
+    let creditUsagePercent: Double?
+    let credit_usage_percent: Double?
+    let currentPeriod: GrokBillingPeriod?
+    let current_period: GrokBillingPeriod?
+    let prepaidBalance: GrokPrepaidBalance?
+    let prepaid_balance: GrokPrepaidBalance?
+    let billingPeriodEnd: String?
+    let billing_period_end: String?
+}
+
+private struct GrokBillingPeriod: Decodable {
+    let type: String?
+    let start: String?
+    let end: String?
+}
+
+private struct GrokPrepaidBalance: Decodable {
+    let val: Int64?
+    let cents: Int64?
+    let amount: Double?
+
+    init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(), let intVal = try? single.decode(Int64.self) {
+            val = intVal; cents = nil; amount = nil
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if let intVal = try? container.decode(Int64.self, forKey: .val) {
+            val = intVal
+        } else if let strVal = try? container.decode(String.self, forKey: .val), let parsed = Int64(strVal) {
+            val = parsed
+        } else {
+            val = nil
+        }
+        cents = try? container.decode(Int64.self, forKey: .cents)
+        amount = try? container.decode(Double.self, forKey: .amount)
+    }
+
+    private enum CodingKeys: String, CodingKey { case val, cents, amount }
+}
+
+private func grokPeriodLabel(_ type: String?) -> String {
+    switch (type ?? "").uppercased() {
+    case "USAGE_PERIOD_TYPE_MONTHLY", "MONTHLY": return "Monthly"
+    case "USAGE_PERIOD_TYPE_DAILY", "DAILY": return "Daily"
+    case "USAGE_PERIOD_TYPE_FIVE_HOUR", "FIVE_HOUR", "5H": return "5-hour"
+    default: return "Weekly"
+    }
+}
+
+private func formatCentsUSD(_ cents: Int64) -> String? {
+    let magnitude = abs(cents)
+    guard magnitude > 0 else { return nil }
+    return String(format: "$%.2f", Double(magnitude) / 100.0)
+}
+
+public func parseGrokBillingRPC(_ data: Data, now: Double) -> ProviderUsage? {
+    guard let envelope = try? JSONDecoder().decode(GrokBillingEnvelope.self, from: data) else { return nil }
+    let config = envelope.result?.config ?? envelope.config
+    guard let config = config else { return nil }
+    guard let used = config.creditUsagePercent ?? config.credit_usage_percent,
+          let remaining = remainingFromUsed(used) else { return nil }
+
+    let period = config.currentPeriod ?? config.current_period
+    let label = grokPeriodLabel(period?.type)
+    let resetsAt = parseISO8601(period?.end ?? config.billingPeriodEnd ?? config.billing_period_end)
+    let window = QuotaWindow(label: label, remainingPercent: remaining, resetsAt: resetsAt)
+
+    let prepaid = config.prepaidBalance ?? config.prepaid_balance
+    var detailLabel: String?
+    var detailValue: String?
+    if let cents = prepaid?.val ?? prepaid?.cents, let formatted = formatCentsUSD(cents) {
+        detailLabel = "Prepaid"
+        detailValue = formatted
+    } else if let dollars = prepaid?.amount, dollars > 0 {
+        detailLabel = "Prepaid"
+        detailValue = String(format: "$%.2f", dollars)
+    }
+
+    let tier = envelope.result?.subscription_tier ?? envelope.result?.subscriptionTier
+        ?? envelope.subscription_tier ?? envelope.subscriptionTier
+    let tooltip = tier.flatMap { $0.isEmpty ? nil : "Grok \($0)" }
+    return ProviderUsage(provider: .grok, at: now, windows: [window],
+                         detailLabel: detailLabel, detailValue: detailValue,
+                         tooltip: tooltip, source: "rpc")
+}
+
+private struct GrokUsageFallbackJSON: Decodable {
+    struct WindowPayload: Decodable {
+        let usedPercent: Double?
+        let used_percent: Double?
+        let remainingPercent: Double?
+        let remaining_percent: Double?
+        let resetsAt: Double?
+        let resets_at: Double?
+        let resetsAtMs: Double?
+        let resetTime: String?
+        let reset_time: String?
+    }
+    let weekly: WindowPayload?
+    let fiveHour: WindowPayload?
+    let window: WindowPayload?
+    let usedPercent: Double?
+    let remainingPercent: Double?
+    let creditUsagePercent: Double?
+    let resetsAt: Double?
+    let resetsAtMs: Double?
+    let billingPeriodEnd: String?
+    let prepaidCents: Int64?
+    let prepaidBalance: GrokPrepaidBalance?
+    let tier: String?
+    let subscription_tier: String?
+}
+
+public func parseGrokUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
+    if let rpc = parseGrokBillingRPC(data, now: now) {
+        return ProviderUsage(provider: .grok, at: rpc.at, windows: rpc.windows,
+                             detailLabel: rpc.detailLabel, detailValue: rpc.detailValue,
+                             tooltip: rpc.tooltip, source: "cli")
+    }
+    guard let payload = try? JSONDecoder().decode(GrokUsageFallbackJSON.self, from: data) else { return nil }
+
+    func convert(_ w: GrokUsageFallbackJSON.WindowPayload, label: String) -> QuotaWindow? {
+        let rem: Int?
+        if let r = w.remainingPercent ?? w.remaining_percent, r.isFinite, (0...100).contains(r) {
+            rem = max(0, min(100, Int(r.rounded())))
+        } else if let u = w.usedPercent ?? w.used_percent {
+            rem = remainingFromUsed(u)
+        } else {
+            rem = nil
+        }
+        guard let remaining = rem else { return nil }
+        let reset = normalizeEpoch(w.resetsAtMs ?? w.resetsAt ?? w.resets_at) ?? parseISO8601(w.resetTime ?? w.reset_time)
+        return QuotaWindow(label: label, remainingPercent: remaining, resetsAt: reset)
+    }
+
+    var windows: [QuotaWindow] = []
+    if let five = payload.fiveHour ?? payload.window, let w = convert(five, label: "5-hour") {
+        windows.append(w)
+    }
+    if let week = payload.weekly, let w = convert(week, label: "Weekly") {
+        windows.append(w)
+    }
+    if windows.isEmpty {
+        let rem: Int?
+        if let r = payload.remainingPercent, r.isFinite, (0...100).contains(r) {
+            rem = max(0, min(100, Int(r.rounded())))
+        } else if let u = payload.creditUsagePercent ?? payload.usedPercent {
+            rem = remainingFromUsed(u)
+        } else {
+            rem = nil
+        }
+        if let remaining = rem {
+            let reset = normalizeEpoch(payload.resetsAtMs ?? payload.resetsAt) ?? parseISO8601(payload.billingPeriodEnd)
+            windows.append(QuotaWindow(label: "Weekly", remainingPercent: remaining, resetsAt: reset))
+        }
+    }
+    guard !windows.isEmpty else { return nil }
+
+    var detailLabel: String?
+    var detailValue: String?
+    if let cents = payload.prepaidCents ?? payload.prepaidBalance?.val ?? payload.prepaidBalance?.cents,
+       let formatted = formatCentsUSD(cents) {
+        detailLabel = "Prepaid"
+        detailValue = formatted
+    }
+    let tier = payload.subscription_tier ?? payload.tier
+    return ProviderUsage(provider: .grok, at: now, windows: windows,
+                         detailLabel: detailLabel, detailValue: detailValue,
+                         tooltip: tier.flatMap { $0.isEmpty ? nil : "Grok \($0)" }, source: "cli")
+}
+
+// MARK: - Muse Code (muse usage --json)
+
+private struct MuseUsageEnvelope: Decodable {
+    let schemaVersion: Int?
+    let allowance: MuseAllowance?
+    let reason: String?
+    let hint: String?
+}
+
+private struct MuseAllowance: Decodable {
+    let tier: String?
+    let window: MuseWindow?
+    let weekly: MuseWindow?
+    let asOfMs: Double?
+    let asOf: Double?
+    let source: String?
+}
+
+private struct MuseWindow: Decodable {
+    let usedPercent: Double?
+    let used_percent: Double?
+    let remainingPercent: Double?
+    let remaining_percent: Double?
+    let resetsAtMs: Double?
+    let resetsAt: Double?
+    let resets_at: Double?
+    let resetTime: String?
+}
+
+public func parseMuseUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
+    guard let envelope = try? JSONDecoder().decode(MuseUsageEnvelope.self, from: data),
+          let allowance = envelope.allowance else { return nil }
+
+    func convert(_ w: MuseWindow?, label: String) -> QuotaWindow? {
+        guard let w = w else { return nil }
+        let remaining: Int?
+        if let u = w.usedPercent ?? w.used_percent {
+            remaining = remainingFromUsed(u)
+        } else if let r = w.remainingPercent ?? w.remaining_percent, r.isFinite, (0...100).contains(r) {
+            remaining = max(0, min(100, Int(r.rounded())))
+        } else {
+            remaining = nil
+        }
+        guard let rem = remaining else { return nil }
+        let reset = normalizeEpoch(w.resetsAtMs ?? w.resetsAt ?? w.resets_at) ?? parseISO8601(w.resetTime)
+        return QuotaWindow(label: label, remainingPercent: rem, resetsAt: reset)
+    }
+
+    let fiveHour = convert(allowance.window, label: UsagePeriod.fiveHour.title)
+    let weekly = convert(allowance.weekly, label: UsagePeriod.weekly.title)
+    guard fiveHour != nil || weekly != nil else { return nil }
+
+    var windows: [QuotaWindow] = []
+    if let fiveHour = fiveHour { windows.append(fiveHour) }
+    if let weekly = weekly { windows.append(weekly) }
+
+    let observedAt = normalizeEpoch(allowance.asOfMs ?? allowance.asOf) ?? now
+    let tooltip = allowance.tier.flatMap { $0.isEmpty ? nil : $0 }
+    return ProviderUsage(provider: .muse, at: observedAt, windows: windows, tooltip: tooltip, source: allowance.source ?? "cli")
+}
+
+// MARK: - Claude (claude CLI /usage PTY output)
+
+public func stripANSI(_ input: String) -> String {
+    var result = input.replacingOccurrences(of: "\r\n", with: "\n")
+    result = result.replacingOccurrences(of: "\r", with: "\n")
+    let patterns = [
+        "\u{1b}\\][^\u{07}\u{1b}]*(?:\u{07}|\u{1b}\\\\)",
+        "\u{1b}\\[[0-9;?]*[ -/]*[@-~]",
+        "\u{1b}[()][AB012]"
+    ]
+    for pattern in patterns {
+        if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
+        }
+    }
+    return result
+}
+
+private func firstMatch(_ pattern: String, in text: String, options: NSRegularExpression.Options = [.caseInsensitive]) -> [String]? {
+    guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+    let range = NSRange(text.startIndex..<text.endIndex, in: text)
+    guard let match = regex.firstMatch(in: text, options: [], range: range) else { return nil }
+    return (0..<match.numberOfRanges).map { idx in
+        let r = match.range(at: idx)
+        guard r.location != NSNotFound, let swiftRange = Range(r, in: text) else { return "" }
+        return String(text[swiftRange])
+    }
+}
+
+private func parseClaudePercent(in line: String) -> Int? {
+    if let m = firstMatch(#"(\d+(?:\.\d+)?)\s*%\s*(used|left|remaining)"#, in: line),
+       let value = Double(m[1]), (0...100).contains(value) {
+        let kind = m[2].lowercased()
+        if kind == "used" { return remainingFromUsed(value) }
+        return max(0, min(100, Int(value.rounded())))
+    }
+    if (line.contains("█") || line.contains("░") || line.contains("▓") || line.contains("━")),
+       let m = firstMatch(#"(\d+(?:\.\d+)?)\s*%"#, in: line),
+       let value = Double(m[1]) {
+        return remainingFromUsed(value)
+    }
+    return nil
+}
+
+private func parseClaudeReset(in line: String, now: Double, defaultTimeZone: TimeZone) -> (resetsAt: Double?, resetText: String?)? {
+    guard let m = firstMatch(#"resets?\s+(?:in\s+)?(.+)$"#, in: line) else { return nil }
+    let full = m[0].trimmingCharacters(in: .whitespacesAndNewlines)
+    let rawTail = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !rawTail.isEmpty else { return nil }
+
+    // Relative: "Resets in 2h 15m", "Resets in 45m", "Resets in 3d 4h"
+    if full.lowercased().contains("resets in") || full.lowercased().contains("reset in") {
+        var totalSeconds: Double = 0
+        var matchedAny = false
+        if let d = firstMatch(#"(\d+)\s*d"#, in: rawTail), let days = Double(d[1]) {
+            totalSeconds += days * 86400; matchedAny = true
+        }
+        if let h = firstMatch(#"(\d+)\s*h"#, in: rawTail), let hours = Double(h[1]) {
+            totalSeconds += hours * 3600; matchedAny = true
+        }
+        if let mins = firstMatch(#"(\d+)\s*m"#, in: rawTail), let minutes = Double(mins[1]) {
+            totalSeconds += minutes * 60; matchedAny = true
+        }
+        if matchedAny && totalSeconds > 0 {
+            return (now + totalSeconds, nil)
+        }
+    }
+
+    // Extract optional trailing timezone like "(America/New_York)" or "(UTC)"
+    var tz = defaultTimeZone
+    var cleaned = rawTail
+    if let tzMatch = firstMatch(#"\(([^)]+)\)\s*$"#, in: cleaned) {
+        let tzName = tzMatch[1].trimmingCharacters(in: .whitespaces)
+        if let parsedTZ = TimeZone(identifier: tzName) ?? TimeZone(abbreviation: tzName) {
+            tz = parsedTZ
+        }
+        cleaned = cleaned.replacingOccurrences(of: tzMatch[0], with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = tz
+    let nowDate = Date(timeIntervalSince1970: now)
+
+    // Date + time: "Dec 24, 9:00am", "Dec 24 at 9am", "Dec 24, 9am"
+    if let dm = firstMatch(#"^([A-Za-z]{3,9})\s+(\d{1,2})(?:,|\s+at)?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)$"#, in: cleaned) {
+        let monthStr = dm[1]
+        if let day = Int(dm[2]), var hour = Int(dm[3]) {
+            let minute = Int(dm[4]) ?? 0
+            let ampm = dm[5].lowercased()
+            if ampm == "pm" && hour < 12 { hour += 12 }
+            if ampm == "am" && hour == 12 { hour = 0 }
+            let monthFmt = DateFormatter()
+            monthFmt.locale = Locale(identifier: "en_US_POSIX")
+            monthFmt.dateFormat = monthStr.count > 3 ? "MMMM" : "MMM"
+            if let monthDate = monthFmt.date(from: monthStr) {
+                let month = Calendar(identifier: .gregorian).component(.month, from: monthDate)
+                let year = calendar.component(.year, from: nowDate)
+                var comps = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)
+                if var date = calendar.date(from: comps) {
+                    if date.timeIntervalSince1970 < now - 86400 {
+                        comps.year = year + 1
+                        date = calendar.date(from: comps) ?? date
+                    }
+                    return (date.timeIntervalSince1970, nil)
+                }
+            }
+        }
+    }
+
+    // Time of day: "3pm", "3:30pm", "3:30 PM"
+    if let tm = firstMatch(#"^(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)$"#, in: cleaned) {
+        if var hour = Int(tm[1]) {
+            let minute = Int(tm[2]) ?? 0
+            let ampm = tm[3].lowercased()
+            if ampm == "pm" && hour < 12 { hour += 12 }
+            if ampm == "am" && hour == 12 { hour = 0 }
+            var comps = calendar.dateComponents([.year, .month, .day], from: nowDate)
+            comps.hour = hour
+            comps.minute = minute
+            comps.second = 0
+            if var date = calendar.date(from: comps) {
+                if date.timeIntervalSince1970 <= now {
+                    date = calendar.date(byAdding: .day, value: 1, to: date) ?? date
+                }
+                return (date.timeIntervalSince1970, nil)
+            }
+        }
+    }
+
+    return (nil, "resets \(cleaned)")
+}
+
+public func isClaudeUnauthenticatedOutput(_ output: String) -> Bool {
+    let lower = stripANSI(output).lowercased()
+    return lower.contains("select login method")
+        || lower.contains("not logged in")
+        || lower.contains("please sign in")
+        || lower.contains("authentication required")
+        || lower.contains("anthropic_api_key")
+        || lower.contains("do you trust the files in this folder")
+}
+
+public func parseClaudeUsagePTY(_ output: String, now: Double, timeZone: TimeZone = .current) -> ProviderUsage? {
+    let clean = stripANSI(output)
+    if isClaudeUnauthenticatedOutput(clean) { return nil }
+
+    let lines = clean.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
+
+    func extractSection(matching headerPredicate: (String) -> Bool, label: String) -> QuotaWindow? {
+        guard let startIdx = lines.firstIndex(where: headerPredicate) else { return nil }
+        var remaining: Int?
+        var resetsAt: Double?
+        var resetText: String?
+        let endIdx = min(lines.count, startIdx + 5)
+        for idx in startIdx..<endIdx {
+            let line = lines[idx]
+            if idx > startIdx {
+                let lower = line.lowercased()
+                if lower.hasPrefix("current session") || lower.hasPrefix("current week") || lower.hasPrefix("extra usage") {
+                    break
+                }
+            }
+            if remaining == nil, let pct = parseClaudePercent(in: line) {
+                remaining = pct
+            }
+            if resetsAt == nil && resetText == nil,
+               let reset = parseClaudeReset(in: line, now: now, defaultTimeZone: timeZone) {
+                resetsAt = reset.resetsAt
+                resetText = reset.resetText
+            }
+        }
+        guard let rem = remaining else { return nil }
+        return QuotaWindow(label: label, remainingPercent: rem, resetsAt: resetsAt, resetText: resetText)
+    }
+
+    let sessionWindow = extractSection(matching: { line in
+        let lower = line.lowercased()
+        return lower.contains("current session") || lower.hasPrefix("session")
+    }, label: UsagePeriod.fiveHour.title)
+
+    let weeklyAllWindow = extractSection(matching: { line in
+        let lower = line.lowercased()
+        return lower.contains("current week") && lower.contains("all models")
+    }, label: UsagePeriod.weekly.title)
+
+    let weeklyFallbackWindow = weeklyAllWindow ?? extractSection(matching: { line in
+        let lower = line.lowercased()
+        return lower.contains("current week") && !lower.contains("sonnet") && !lower.contains("opus")
+    }, label: UsagePeriod.weekly.title)
+
+    var windows: [QuotaWindow] = []
+    if let s = sessionWindow { windows.append(s) }
+    if let w = weeklyFallbackWindow { windows.append(w) }
+    guard !windows.isEmpty else { return nil }
+    return ProviderUsage(provider: .claude, at: now, windows: windows, tooltip: "Claude Code CLI", source: "cli")
+}
