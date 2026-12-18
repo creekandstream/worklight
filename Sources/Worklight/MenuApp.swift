@@ -122,7 +122,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         if updatePower { updateKeepAwake(rows: display.rows) }
         guard let button = status?.button else { return }
         if updateMenu {
-            popoverState.rows = display.rows
+            popoverState.rows = deduplicateDoneRows(display.rows)
             popoverState.usage = resolvedUsageReadings()
             popoverState.incidents = settings.providerStatusEnabled ? providerIncidents : [:]
             popoverState.now = now

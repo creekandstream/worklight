@@ -32,7 +32,11 @@ public func simulate(_ scenario: Scenario) -> Snapshot {
             input = .record(r)
         } else if let h = e.hook {
             guard h.id == e.stream && h.agent == e.agent && h.at == e.at else { continue }
-            c.id = h.id; c.project = h.project; input = .hook(h)
+            c.id = h.id; c.project = h.project
+            if let cwd = h.cwd, !cwd.isEmpty { c.cwd = cwd }
+            if let branch = h.branch, !branch.isEmpty { c.branch = branch }
+            if let task = sanitizeTaskSummary(h.task) { c.task = task }
+            input = .hook(h)
         } else if e.presence == true { input = .presence } else { continue }
         if let s = adapter(e.agent).read(input, context: &c, at: e.at),
            let alert = model.apply(s, now: e.at) { alerts.append(alert) }

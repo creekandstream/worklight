@@ -4,12 +4,14 @@ import Foundation
 public struct Record: Decodable {
     public var type: String?, method: String?, event: String?, ts: String?, timestamp: String?
     public var session_id: String?, turn_number: Int?, phase: String?, outcome: String?, tool_name: String?
+    public var title: String?, summary: String?, task: String?, reason: String?
     public var payload: Payload?
 }
 public struct Payload: Decodable {
     var id: String?, cwd: String?, type: String?, turn_id: String?, rate_limits: Limits?
+    var title: String?, summary: String?, task: String?, prompt: String?
     var hasError = false, desktop = false
-    enum CodingKeys: String, CodingKey { case id, cwd, type, turn_id, rate_limits, error, source }
+    enum CodingKeys: String, CodingKey { case id, cwd, type, turn_id, rate_limits, error, source, title, summary, task, prompt }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try? c.decode(String.self, forKey: .id)
@@ -17,6 +19,10 @@ public struct Payload: Decodable {
         type = try? c.decode(String.self, forKey: .type)
         turn_id = try? c.decode(String.self, forKey: .turn_id)
         rate_limits = try? c.decode(Limits.self, forKey: .rate_limits)
+        title = try? c.decode(String.self, forKey: .title)
+        summary = try? c.decode(String.self, forKey: .summary)
+        task = try? c.decode(String.self, forKey: .task)
+        prompt = try? c.decode(String.self, forKey: .prompt)
         hasError = c.contains(.error) && (try? c.decodeNil(forKey: .error)) != true
         desktop = (try? c.decode(String.self, forKey: .source)) == "desktop"
     }
@@ -59,9 +65,11 @@ public struct Hook: Codable {
     public let owner: Owner?
     public let agent: Agent, id: String, project: String, event: String, at: Double
     public let noBackground: Bool?, desktop: Bool?
+    public let cwd: String?, branch: String?, task: String?, waitReason: String?
 
     public init(owner: Owner?, agent: Agent, id: String, project: String, event: String, at: Double,
-                noBackground: Bool?, desktop: Bool?) {
+                noBackground: Bool?, desktop: Bool?, cwd: String? = nil, branch: String? = nil,
+                task: String? = nil, waitReason: String? = nil) {
         self.owner = owner
         self.agent = agent
         self.id = id
@@ -70,10 +78,15 @@ public struct Hook: Codable {
         self.at = at
         self.noBackground = noBackground
         self.desktop = desktop
+        self.cwd = cwd
+        self.branch = branch
+        self.task = task
+        self.waitReason = waitReason
     }
 }
 public struct Context {
     public var id = "", project = "", desktop = false
+    public var cwd: String?, branch: String?, task: String?
     var turn: String?, turnActive = false, pendingStop = false
     var permissionPhase = false, ambiguous = false
     var pendingTool: String?
@@ -87,8 +100,9 @@ public protocol Adapter {
     func read(_ input: Input, context: inout Context, at: Double) -> Signal?
 }
 public extension Adapter {
-    func signal(_ c: Context, _ e: Evidence, _ at: Double) -> Signal {
-        Signal(agent, c.id, c.project, e, at, desktop: c.desktop)
+    func signal(_ c: Context, _ e: Evidence, _ at: Double, waitReason: String? = nil) -> Signal {
+        Signal(agent, c.id, c.project, e, at, desktop: c.desktop,
+               cwd: c.cwd, branch: c.branch, task: c.task, waitReason: waitReason)
     }
     func open(_ at: Double) -> Signal { Signal(agent, "_presence", agent.app, .presence, at) }
 }
@@ -100,7 +114,7 @@ public struct CodexAdapter: Adapter {
         case .presence: return open(at)
         case .hook(let h):
             switch h.event {
-            case "PermissionRequest": return signal(c, .approval, at)
+            case "PermissionRequest": return signal(c, .approval, at, waitReason: h.waitReason ?? formatNeedsYouReason(event: h.event))
             case "PostToolUse": return signal(c, .resolved, at)
             case "Interrupt", "SessionEnd": return signal(c, .cancelled, at)
             default: return nil
@@ -110,6 +124,9 @@ public struct CodexAdapter: Adapter {
             if r.type == "session_meta" {
                 c.id = p.id ?? ""
                 c.project = basename(p.cwd)
+                c.cwd = p.cwd
+                c.branch = resolveGitBranch(for: p.cwd)
+                c.task = sanitizeTaskSummary(p.title ?? p.summary ?? p.task) ?? extractTaskQueueSummary(in: p.cwd)
                 c.desktop = p.desktop
                 return nil
             }
@@ -117,6 +134,10 @@ public struct CodexAdapter: Adapter {
             if p.type == "task_started" {
                 c.turnActive = true
                 c.turn = p.turn_id
+                if let summary = sanitizeTaskSummary(p.title ?? p.summary ?? p.task ?? p.prompt) {
+                    c.task = summary
+                }
+                if let branch = resolveGitBranch(for: c.cwd) { c.branch = branch }
                 return signal(c, .start, at)
             }
             guard p.turn_id == nil || c.turn == nil || p.turn_id == c.turn else { return nil }
@@ -152,7 +173,7 @@ private func claudeEvent(_ input: Input, _ adapter: Adapter, _ c: inout Context,
     case "SessionEnd", "StopFailure": event = .cancelled
     default: return nil
     }
-    return adapter.signal(c, event, at)
+    return adapter.signal(c, event, at, waitReason: event == .approval ? h.waitReason : nil)
 }
 
 public struct ClaudeCodeAdapter: Adapter {
@@ -174,7 +195,9 @@ public struct GrokBuildAdapter: Adapter {
         case .presence: return open(at)
         case .hook(let h):
             // The matched notification is dispatched for a visible permission prompt.
-            if h.event == "permission_prompt" { return signal(c, .approval, at) }
+            if h.event == "permission_prompt" {
+                return signal(c, .approval, at, waitReason: h.waitReason ?? formatNeedsYouReason(tool: c.pendingTool))
+            }
             return nil
         case .record(let r):
             guard validID(c.id), r.session_id == nil || r.session_id == c.id else { return nil }
@@ -182,6 +205,8 @@ public struct GrokBuildAdapter: Adapter {
             case "turn_started":
                 c.pendingTool = nil; c.permissionPhase = false; c.ambiguous = false
                 c.turn = r.turn_number.map(String.init)
+                if let summary = sanitizeTaskSummary(r.title ?? r.summary ?? r.task) { c.task = summary }
+                if let branch = resolveGitBranch(for: c.cwd) { c.branch = branch }
                 return signal(c, .start, at)
             case "turn_ended":
                 guard r.turn_number == nil || r.turn_number.map(String.init) == c.turn else { return nil }
@@ -192,7 +217,7 @@ public struct GrokBuildAdapter: Adapter {
                 if c.pendingTool != nil { c.ambiguous = true }
                 c.pendingTool = tool
                 if c.ambiguous { return signal(c, .cancelled, at) }
-                return c.permissionPhase ? signal(c, .pendingApproval, at) : nil
+                return c.permissionPhase ? signal(c, .pendingApproval, at, waitReason: formatNeedsYouReason(tool: tool, reason: r.reason)) : nil
             case "permission_resolved":
                 guard c.turn != nil, let tool = r.tool_name else { return nil }
                 let matched = !c.ambiguous && c.pendingTool == tool
@@ -202,7 +227,9 @@ public struct GrokBuildAdapter: Adapter {
                 guard c.turn != nil else { return nil }
                 c.permissionPhase = r.phase == "permission_prompt"
                 if c.permissionPhase {
-                    return c.pendingTool != nil && !c.ambiguous ? signal(c, .pendingApproval, at) : nil
+                    return c.pendingTool != nil && !c.ambiguous
+                        ? signal(c, .pendingApproval, at, waitReason: formatNeedsYouReason(tool: c.pendingTool, reason: r.reason))
+                        : nil
                 }
                 switch r.phase {
                 case "streaming_reasoning", "streaming_text", "tool_execution", "waiting_for_model":
@@ -228,7 +255,7 @@ public struct AntigravityAdapter: Adapter {
         case "TurnCancelled": event = .cancelled
         default: return nil
         }
-        return signal(c, event, at)
+        return signal(c, event, at, waitReason: event == .approval ? (h.waitReason ?? formatNeedsYouReason(event: h.event)) : nil)
     }
 }
 

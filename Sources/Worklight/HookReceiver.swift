@@ -48,11 +48,36 @@ enum HookReceiver {
         let agent: Agent = provider == .claude && host == "Claude" ? .desktop : provider.agent
         // The global hook file is shared with the desktop clients.
         if provider == .antigravity && owner == nil { return }
-        let receipt = Hook(owner: owner, agent: agent, id: session, project: basename(payload["cwd"] as? String),
+        let cwd = payload["cwd"] as? String
+        let branch = resolveGitBranch(for: cwd)
+        let task = extractSafeTaskSummary(from: payload, cwd: cwd)
+        let waitReason: String?
+        if event == "PermissionRequest" || event == "permission_prompt" || event == "AskQuestion" {
+            let tool = (payload["tool_name"] as? String)
+                ?? (payload["toolName"] as? String)
+                ?? ((payload["toolCall"] as? [String: Any])?["name"] as? String)
+            let reason = (payload["reason"] as? String)
+                ?? (payload["permission_type"] as? String)
+                ?? (payload["permissionType"] as? String)
+            let message = payload["message"] as? String
+            waitReason = formatNeedsYouReason(event: event, tool: tool, reason: reason, message: message)
+        } else {
+            waitReason = nil
+        }
+        let receipt = Hook(owner: owner, agent: agent, id: session, project: basename(cwd),
                            event: event, at: date.timeIntervalSince1970,
                            noBackground: (payload["background_tasks"] as? [Any])?.isEmpty == true,
-                           desktop: host == "Codex")
+                           desktop: host == "Codex", cwd: cwd, branch: branch, task: task, waitReason: waitReason)
         try record(receipt, home: home)
+    }
+
+    private static func extractSafeTaskSummary(from payload: [String: Any], cwd: String?) -> String? {
+        for key in ["task_summary", "taskSummary", "task", "session_title", "sessionTitle", "title", "summary", "brief", "prompt"] {
+            if let value = payload[key] as? String, let summary = sanitizeTaskSummary(value) {
+                return summary
+            }
+        }
+        return extractTaskQueueSummary(in: cwd)
     }
 
     private static func ancestry(_ provider: HookProvider) -> (host: String?, owner: Owner?) {

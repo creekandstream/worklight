@@ -23,7 +23,10 @@ private final class Cursor {
 }
 
 private struct Summary: Decodable {
-    struct Info: Decodable { let id: String, cwd: String }
+    struct Info: Decodable {
+        let id: String, cwd: String
+        let title: String?, summary: String?, task: String?
+    }
     let info: Info
 }
 
@@ -117,6 +120,17 @@ public final class Reader {
         var context = Context()
         for h in hooks where validID(h.id) {
             context.id = h.id; context.project = h.project; context.desktop = h.desktop == true
+            if let cwd = h.cwd, !cwd.isEmpty { context.cwd = cwd }
+            if let branch = h.branch, !branch.isEmpty {
+                context.branch = branch
+            } else if context.branch == nil, let branch = resolveGitBranch(for: context.cwd) {
+                context.branch = branch
+            }
+            if let task = sanitizeTaskSummary(h.task) {
+                context.task = task
+            } else if context.task == nil, let task = extractTaskQueueSummary(in: context.cwd) {
+                context.task = task
+            }
             // Replay the bounded prefix to reconstruct a pending Stop without alerting twice.
             let signal = adapter(h.agent).read(.hook(h), context: &context, at: h.at)
             if h.at > hookTimes[url, default: -.infinity] {
@@ -144,6 +158,10 @@ public final class Reader {
                       let bytes = try? Data(contentsOf: summaryURL),
                       let info = try? decoder.decode(Summary.self, from: bytes).info else { return }
                 cursor.context.id = info.id; cursor.context.project = basename(info.cwd)
+                cursor.context.cwd = info.cwd
+                cursor.context.branch = resolveGitBranch(for: info.cwd)
+                cursor.context.task = sanitizeTaskSummary(info.title ?? info.summary ?? info.task)
+                    ?? extractTaskQueueSummary(in: info.cwd)
             }
             cursors[url] = cursor
         }

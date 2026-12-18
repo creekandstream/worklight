@@ -42,7 +42,9 @@ struct WorklightPopover: View {
     let quit: () -> Void
 
     private var contentHeight: CGFloat {
-        let jobs = max(1, state.rows.count) * 49
+        let jobs = state.rows.isEmpty ? 49 : state.rows.reduce(0) { sum, row in
+            sum + (row.task?.isEmpty == false ? 66 : 49)
+        }
         let usage = state.usage.reduce(0) { total, reading in
             let rowsHeight = reading.rows(now: state.now).reduce(0) { sum, entry in
                 sum + (entry.row.remaining != nil ? 46 : 20)
@@ -73,6 +75,17 @@ struct WorklightPopover: View {
         return ""
     }
 
+    private func rowStatusText(for row: Row) -> String {
+        switch row.state {
+        case .waiting:
+            return row.waitReason ?? "Needs you"
+        case .done:
+            return "Done · \(relativeDoneTime(from: row.enteredAt, now: state.now))"
+        case .working, .open:
+            return row.state.label
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -86,13 +99,39 @@ struct WorklightPopover: View {
                             HStack(spacing: 10) {
                                 Image(nsImage: icon(row.agent)).resizable().frame(width: 18, height: 18)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(row.project.isEmpty ? row.agent.rawValue : row.project)
-                                        .fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                    HStack(spacing: 6) {
+                                        Text(row.project.isEmpty ? row.agent.rawValue : row.project)
+                                            .fontWeight(.medium)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .layoutPriority(1)
+                                        if let branch = row.branch, !branch.isEmpty {
+                                            Text(branch)
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                                        }
+                                    }
+                                    if let task = row.task, !task.isEmpty {
+                                        Text(task)
+                                            .font(.caption)
+                                            .foregroundColor(.primary.opacity(0.78))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                    }
                                     HStack(spacing: 5) {
                                         Circle().fill(Color(nsColor: settings.rowTint(for: row.state)))
                                             .frame(width: 7, height: 7)
-                                        Text(row.state == .waiting ? "Needs you" : row.state.label)
+                                        Text(rowStatusText(for: row))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
                                         Text("· " + row.agent.rawValue)
+                                            .lineLimit(1)
+                                            .layoutPriority(1)
                                     }.font(.caption).foregroundColor(.secondary)
                                 }
                                 Spacer(minLength: 4)
