@@ -250,8 +250,9 @@ struct WorklightPopover: View {
                 HStack(spacing: 8) {
                     Image(systemName: state.keepAwakeMode == .off ? "cup.and.saucer" : "cup.and.saucer.fill")
                         .foregroundColor(state.keepAwakeMode == .off ? .secondary : .accentColor)
-                    Text("Keep awake")
+                    Text("Keep Mac awake")
                         .fontWeight(state.keepAwakeMode == .off ? .regular : .medium)
+                        .lineLimit(1)
                     Spacer()
                     Text(keepAwakeBadge)
                         .font(.caption.weight(.medium))

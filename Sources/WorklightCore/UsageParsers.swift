@@ -106,6 +106,46 @@ private func remainingFromFraction(_ fraction: Double) -> Int? {
     return max(0, min(100, Int((fraction * 100.0).rounded())))
 }
 
+private struct ResetCreditItem: Decodable {
+    let status: String?
+    let expiresAt: Double?
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        status = try? container.decode(String.self, forKey: .status)
+        expiresAt = decodeExpiry(from: container)
+    }
+
+    var isAvailable: Bool {
+        guard let status = status?.lowercased() else { return true }
+        return status == "available"
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case status
+        case expiresAt, expires_at, expiresAtMs, expires_at_ms, expiry, expiration
+    }
+}
+
+private func decodeExpiry<K: CodingKey>(from container: KeyedDecodingContainer<K>) -> Double? {
+    let names = ["expiresAt", "expires_at", "expiresAtMs", "expires_at_ms", "expiry", "expiration"]
+    for name in names {
+        guard let key = K(stringValue: name) else { continue }
+        if let num = try? container.decode(Double.self, forKey: key), let normalized = normalizeEpoch(num) {
+            return normalized
+        }
+        if let str = try? container.decode(String.self, forKey: key) {
+            if let num = Double(str), let normalized = normalizeEpoch(num) {
+                return normalized
+            }
+            if let iso = parseISO8601(str) {
+                return iso
+            }
+        }
+    }
+    return nil
+}
+
 private struct ResetCreditsPayload: Decodable {
     let available: Int?
     let expiresAt: Double?
@@ -117,34 +157,28 @@ private struct ResetCreditsPayload: Decodable {
             return
         }
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        let items = try? container.decode([ResetCreditItem].self, forKey: .credits)
 
         var parsedAvailable: Int?
-        let countKeys: [CodingKeys] = [.available, .remaining, .count, .resetsAvailable, .resets_available]
+        let countKeys: [CodingKeys] = [
+            .availableCount, .available_count,
+            .available, .remaining, .count, .resetsAvailable, .resets_available
+        ]
         for key in countKeys {
             if let val = try? container.decode(Int.self, forKey: key) {
                 parsedAvailable = val
                 break
             }
         }
+        if parsedAvailable == nil, let items {
+            parsedAvailable = items.filter(\.isAvailable).count
+        }
         available = parsedAvailable
 
-        var parsedExpiresAt: Double?
-        let expiryKeys: [CodingKeys] = [.expiresAt, .expires_at, .expiresAtMs, .expires_at_ms, .expiry, .expiration]
-        for key in expiryKeys {
-            if let num = try? container.decode(Double.self, forKey: key), let normalized = normalizeEpoch(num) {
-                parsedExpiresAt = normalized
-                break
-            }
-            if let str = try? container.decode(String.self, forKey: key) {
-                if let num = Double(str), let normalized = normalizeEpoch(num) {
-                    parsedExpiresAt = normalized
-                    break
-                }
-                if let iso = parseISO8601(str) {
-                    parsedExpiresAt = iso
-                    break
-                }
-            }
+        var parsedExpiresAt = decodeExpiry(from: container)
+        if parsedExpiresAt == nil, let items {
+            let availableExpiries = items.filter(\.isAvailable).compactMap(\.expiresAt)
+            parsedExpiresAt = availableExpiries.min() ?? items.compactMap(\.expiresAt).min()
         }
         expiresAt = parsedExpiresAt
     }
@@ -155,8 +189,10 @@ private struct ResetCreditsPayload: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case availableCount, available_count
         case available, remaining, count, resetsAvailable, resets_available
         case expiresAt, expires_at, expiresAtMs, expires_at_ms, expiry, expiration
+        case credits
     }
 }
 
@@ -175,6 +211,8 @@ private struct CodexRPCEnvelope: Decodable {
     let result: CodexRateLimitsResult?
     let rateLimits: CodexRateLimitSet?
     let rateLimitsByLimitId: [String: CodexRateLimitSet]?
+    let rateLimitResetCredits: ResetCreditsPayload?
+    let rate_limit_reset_credits: ResetCreditsPayload?
     let resetCredits: ResetCreditsPayload?
     let reset_credits: ResetCreditsPayload?
     let limitResetCredits: ResetCreditsPayload?
@@ -186,6 +224,8 @@ private struct CodexRPCEnvelope: Decodable {
 private struct CodexRateLimitsResult: Decodable {
     let rateLimits: CodexRateLimitSet?
     let rateLimitsByLimitId: [String: CodexRateLimitSet]?
+    let rateLimitResetCredits: ResetCreditsPayload?
+    let rate_limit_reset_credits: ResetCreditsPayload?
     let resetCredits: ResetCreditsPayload?
     let reset_credits: ResetCreditsPayload?
     let limitResetCredits: ResetCreditsPayload?
@@ -200,6 +240,8 @@ private struct CodexRateLimitSet: Decodable {
     let primary: CodexRPCWindow?
     let secondary: CodexRPCWindow?
     let planType: String?
+    let rateLimitResetCredits: ResetCreditsPayload?
+    let rate_limit_reset_credits: ResetCreditsPayload?
     let resetCredits: ResetCreditsPayload?
     let reset_credits: ResetCreditsPayload?
     let limitResetCredits: ResetCreditsPayload?
@@ -254,11 +296,14 @@ public func parseCodexRateLimitsRPC(_ data: Data, now: Double) -> ProviderUsage?
     ]
     let tip = set.planType.map { "Codex \($0.capitalized) (live)" }
     let resetCredits = firstResetCredits([
+        set.rateLimitResetCredits, set.rate_limit_reset_credits,
         set.resetCredits, set.reset_credits, set.limitResetCredits, set.limit_reset_credits,
         set.availableResets, set.available_resets,
+        envelope.result?.rateLimitResetCredits, envelope.result?.rate_limit_reset_credits,
         envelope.result?.resetCredits, envelope.result?.reset_credits,
         envelope.result?.limitResetCredits, envelope.result?.limit_reset_credits,
         envelope.result?.availableResets, envelope.result?.available_resets,
+        envelope.rateLimitResetCredits, envelope.rate_limit_reset_credits,
         envelope.resetCredits, envelope.reset_credits,
         envelope.limitResetCredits, envelope.limit_reset_credits,
         envelope.availableResets, envelope.available_resets

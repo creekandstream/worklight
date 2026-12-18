@@ -352,7 +352,23 @@ final class Settings: NSObject, NSMenuDelegate {
                 SMAppService.openSystemSettingsLoginItems()
             }
         } catch {
-            NSAlert(error: error).runModal()
+            let guidance = loginItemErrorGuidance(bundlePath: Bundle.main.bundlePath,
+                                                  status: loginItemStatus(SMAppService.mainApp),
+                                                  errorDescription: error.localizedDescription)
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = guidance.title
+            alert.informativeText = guidance.message
+            if guidance.showOpenLoginItems {
+                alert.addButton(withTitle: "Open Login Items")
+                alert.addButton(withTitle: "OK")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            } else {
+                alert.addButton(withTitle: "OK")
+                alert.runModal()
+            }
         }
     }
 }

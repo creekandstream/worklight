@@ -282,6 +282,24 @@ struct Checks {
         try check(reconcileLoginItem(savedChoice: false, status: .inactive) == .none &&
                   reconcileLoginItem(savedChoice: false, status: .inactive, userInitiated: true) == .none,
                   "relaunch and repeated disable leave unregistered builds alone")
+
+        let outside = loginItemErrorGuidance(bundlePath: "/tmp/out/Worklight.app",
+                                             status: .inactive,
+                                             errorDescription: "Operation not permitted")
+        try check(outside.title == "Move Worklight to Applications" && !outside.showOpenLoginItems,
+                  "running outside Applications guides user to move app")
+
+        let approval = loginItemErrorGuidance(bundlePath: "/Applications/Worklight.app",
+                                              status: .requiresApproval,
+                                              errorDescription: "Operation not permitted")
+        try check(approval.showOpenLoginItems && approval.title.contains("Approval"),
+                  "requiresApproval shows Open Login Items guidance")
+
+        let blocked = loginItemErrorGuidance(bundlePath: "/Applications/Worklight.app",
+                                             status: .inactive,
+                                             errorDescription: "Operation not permitted")
+        try check(blocked.showOpenLoginItems && blocked.message.contains("Operation not permitted"),
+                  "blocked in Applications includes reason and Open Login Items")
     }
 
     static func adapters() throws {

@@ -220,6 +220,42 @@ func checkResetCreditsAndRelativeCountdowns() throws {
     }
     try check(codexZero.resetCredits == nil, "zero reset credits hidden cleanly")
 
+    // Real Codex app-server payload shape: result.rateLimitResetCredits with availableCount + credits[]
+    let codexRealResetCredits = """
+    {
+      "id": 2,
+      "result": {
+        "ordinaryUsageAllowed": true,
+        "rateLimits": {
+          "limitId": "codex",
+          "primary": { "usedPercent": 12, "windowDurationMins": 300, "resetsAt": \(testNow + 3600) },
+          "secondary": { "usedPercent": 76, "windowDurationMins": 10080, "resetsAt": \(testNow + 86400) },
+          "planType": "plus"
+        },
+        "rateLimitResetCredits": {
+          "availableCount": 1,
+          "credits": [
+            {
+              "id": "RateLimitResetCredit_fixture",
+              "resetType": "codexRateLimits",
+              "status": "available",
+              "grantedAt": \(testNow - 3600),
+              "expiresAt": \(testNow + 7 * 86400 + 21 * 3600 + 30),
+              "title": "Full reset (Weekly + 5 hr)"
+            }
+          ]
+        }
+      }
+    }
+    """
+    guard let codexReal = parseCodexRateLimitsRPC(Data(codexRealResetCredits.utf8), now: testNow),
+          let realCredits = codexReal.resetCredits else {
+        throw CheckError.failed("parse real Codex result.rateLimitResetCredits payload", #line)
+    }
+    try check(realCredits.available == 1, "real Codex rateLimitResetCredits availableCount")
+    try check(realCredits.summary(now: testNow) == "1 reset available · expires in 7d 21h",
+              "real Codex rateLimitResetCredits summary with credit expiry: \(realCredits.summary(now: testNow))")
+
     // Claude PTY payload with reset credit line
     let claudeWithReset = """
     Current session
