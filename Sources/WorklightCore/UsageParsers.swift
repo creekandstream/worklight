@@ -106,17 +106,92 @@ private func remainingFromFraction(_ fraction: Double) -> Int? {
     return max(0, min(100, Int((fraction * 100.0).rounded())))
 }
 
+private struct ResetCreditsPayload: Decodable {
+    let available: Int?
+    let expiresAt: Double?
+
+    init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(), let intVal = try? single.decode(Int.self) {
+            available = intVal
+            expiresAt = nil
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        var parsedAvailable: Int?
+        let countKeys: [CodingKeys] = [.available, .remaining, .count, .resetsAvailable, .resets_available]
+        for key in countKeys {
+            if let val = try? container.decode(Int.self, forKey: key) {
+                parsedAvailable = val
+                break
+            }
+        }
+        available = parsedAvailable
+
+        var parsedExpiresAt: Double?
+        let expiryKeys: [CodingKeys] = [.expiresAt, .expires_at, .expiresAtMs, .expires_at_ms, .expiry, .expiration]
+        for key in expiryKeys {
+            if let num = try? container.decode(Double.self, forKey: key), let normalized = normalizeEpoch(num) {
+                parsedExpiresAt = normalized
+                break
+            }
+            if let str = try? container.decode(String.self, forKey: key) {
+                if let num = Double(str), let normalized = normalizeEpoch(num) {
+                    parsedExpiresAt = normalized
+                    break
+                }
+                if let iso = parseISO8601(str) {
+                    parsedExpiresAt = iso
+                    break
+                }
+            }
+        }
+        expiresAt = parsedExpiresAt
+    }
+
+    func toLimitResetCredits() -> LimitResetCredits? {
+        guard let count = available else { return nil }
+        return LimitResetCredits(available: count, expiresAt: expiresAt)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case available, remaining, count, resetsAvailable, resets_available
+        case expiresAt, expires_at, expiresAtMs, expires_at_ms, expiry, expiration
+    }
+}
+
+private func firstResetCredits(_ candidates: [ResetCreditsPayload?]) -> LimitResetCredits? {
+    for candidate in candidates {
+        if let credits = candidate?.toLimitResetCredits() {
+            return credits
+        }
+    }
+    return nil
+}
+
 // MARK: - Codex (codex app-server JSON-RPC)
 
 private struct CodexRPCEnvelope: Decodable {
     let result: CodexRateLimitsResult?
     let rateLimits: CodexRateLimitSet?
     let rateLimitsByLimitId: [String: CodexRateLimitSet]?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
+    let availableResets: ResetCreditsPayload?
+    let available_resets: ResetCreditsPayload?
 }
 
 private struct CodexRateLimitsResult: Decodable {
     let rateLimits: CodexRateLimitSet?
     let rateLimitsByLimitId: [String: CodexRateLimitSet]?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
+    let availableResets: ResetCreditsPayload?
+    let available_resets: ResetCreditsPayload?
 }
 
 private struct CodexRateLimitSet: Decodable {
@@ -125,6 +200,12 @@ private struct CodexRateLimitSet: Decodable {
     let primary: CodexRPCWindow?
     let secondary: CodexRPCWindow?
     let planType: String?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
+    let availableResets: ResetCreditsPayload?
+    let available_resets: ResetCreditsPayload?
 }
 
 private struct CodexRPCWindow: Decodable {
@@ -172,7 +253,18 @@ public func parseCodexRateLimitsRPC(_ data: Data, now: Double) -> ProviderUsage?
         weekly ?? QuotaWindow(label: UsagePeriod.weekly.title, remainingPercent: nil)
     ]
     let tip = set.planType.map { "Codex \($0.capitalized) (live)" }
-    return ProviderUsage(provider: .codex, at: now, windows: windows, tooltip: tip, source: "live")
+    let resetCredits = firstResetCredits([
+        set.resetCredits, set.reset_credits, set.limitResetCredits, set.limit_reset_credits,
+        set.availableResets, set.available_resets,
+        envelope.result?.resetCredits, envelope.result?.reset_credits,
+        envelope.result?.limitResetCredits, envelope.result?.limit_reset_credits,
+        envelope.result?.availableResets, envelope.result?.available_resets,
+        envelope.resetCredits, envelope.reset_credits,
+        envelope.limitResetCredits, envelope.limit_reset_credits,
+        envelope.availableResets, envelope.available_resets
+    ])
+    return ProviderUsage(provider: .codex, at: now, windows: windows, tooltip: tip, source: "live",
+                         resetCredits: resetCredits)
 }
 
 // MARK: - Antigravity (agy usage --json)
@@ -190,6 +282,10 @@ private struct AgyCommand: Decodable {
 
 private struct AgyUsageData: Decodable {
     let groups: [AgyGroup]?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
 }
 
 private struct AgyGroup: Decodable {
@@ -291,7 +387,13 @@ public func parseAntigravityUsageJSON(_ data: Data, now: Double) -> ProviderUsag
     }
     guard !windows.isEmpty else { return nil }
     let tooltip = groupSummaries.count > 1 ? groupSummaries.joined(separator: "\n") : groupSummaries.first
-    return ProviderUsage(provider: .antigravity, at: now, windows: windows, tooltip: tooltip, source: "cli")
+    let agyData = envelope.command?.data
+    let resetCredits = firstResetCredits([
+        agyData?.resetCredits, agyData?.reset_credits,
+        agyData?.limitResetCredits, agyData?.limit_reset_credits
+    ])
+    return ProviderUsage(provider: .antigravity, at: now, windows: windows, tooltip: tooltip, source: "cli",
+                         resetCredits: resetCredits)
 }
 
 // MARK: - Grok (grok agent stdio _x.ai/billing + grok usage --json fallback)
@@ -318,6 +420,10 @@ private struct GrokBillingConfig: Decodable {
     let prepaid_balance: GrokPrepaidBalance?
     let billingPeriodEnd: String?
     let billing_period_end: String?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
 }
 
 private struct GrokBillingPeriod: Decodable {
@@ -392,9 +498,13 @@ public func parseGrokBillingRPC(_ data: Data, now: Double) -> ProviderUsage? {
     let tier = envelope.result?.subscription_tier ?? envelope.result?.subscriptionTier
         ?? envelope.subscription_tier ?? envelope.subscriptionTier
     let tooltip = tier.flatMap { $0.isEmpty ? nil : "Grok \($0)" }
+    let resetCredits = firstResetCredits([
+        config.resetCredits, config.reset_credits,
+        config.limitResetCredits, config.limit_reset_credits
+    ])
     return ProviderUsage(provider: .grok, at: now, windows: [window],
                          detailLabel: detailLabel, detailValue: detailValue,
-                         tooltip: tooltip, source: "rpc")
+                         tooltip: tooltip, source: "rpc", resetCredits: resetCredits)
 }
 
 private struct GrokUsageFallbackJSON: Decodable {
@@ -422,13 +532,17 @@ private struct GrokUsageFallbackJSON: Decodable {
     let prepaidBalance: GrokPrepaidBalance?
     let tier: String?
     let subscription_tier: String?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
 }
 
 public func parseGrokUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
     if let rpc = parseGrokBillingRPC(data, now: now) {
         return ProviderUsage(provider: .grok, at: rpc.at, windows: rpc.windows,
                              detailLabel: rpc.detailLabel, detailValue: rpc.detailValue,
-                             tooltip: rpc.tooltip, source: "cli")
+                             tooltip: rpc.tooltip, source: "cli", resetCredits: rpc.resetCredits)
     }
     guard let payload = try? JSONDecoder().decode(GrokUsageFallbackJSON.self, from: data) else { return nil }
 
@@ -477,9 +591,14 @@ public func parseGrokUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
         detailValue = formatted
     }
     let tier = payload.subscription_tier ?? payload.tier
+    let resetCredits = firstResetCredits([
+        payload.resetCredits, payload.reset_credits,
+        payload.limitResetCredits, payload.limit_reset_credits
+    ])
     return ProviderUsage(provider: .grok, at: now, windows: windows,
                          detailLabel: detailLabel, detailValue: detailValue,
-                         tooltip: tier.flatMap { $0.isEmpty ? nil : "Grok \($0)" }, source: "cli")
+                         tooltip: tier.flatMap { $0.isEmpty ? nil : "Grok \($0)" }, source: "cli",
+                         resetCredits: resetCredits)
 }
 
 // MARK: - Muse Code (muse usage --json)
@@ -498,6 +617,10 @@ private struct MuseAllowance: Decodable {
     let asOfMs: Double?
     let asOf: Double?
     let source: String?
+    let resetCredits: ResetCreditsPayload?
+    let reset_credits: ResetCreditsPayload?
+    let limitResetCredits: ResetCreditsPayload?
+    let limit_reset_credits: ResetCreditsPayload?
 }
 
 private struct MuseWindow: Decodable {
@@ -540,7 +663,12 @@ public func parseMuseUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
 
     let observedAt = normalizeEpoch(allowance.asOfMs ?? allowance.asOf) ?? now
     let tooltip = allowance.tier.flatMap { $0.isEmpty ? nil : $0 }
-    return ProviderUsage(provider: .muse, at: observedAt, windows: windows, tooltip: tooltip, source: allowance.source ?? "cli")
+    let resetCredits = firstResetCredits([
+        allowance.resetCredits, allowance.reset_credits,
+        allowance.limitResetCredits, allowance.limit_reset_credits
+    ])
+    return ProviderUsage(provider: .muse, at: observedAt, windows: windows, tooltip: tooltip,
+                         source: allowance.source ?? "cli", resetCredits: resetCredits)
 }
 
 // MARK: - Claude (claude CLI /usage PTY output)
@@ -734,11 +862,30 @@ public func parseClaudeUsagePTY(_ output: String, now: Double, timeZone: TimeZon
         return lower.contains("current week") && !lower.contains("sonnet") && !lower.contains("opus")
     }, label: UsagePeriod.weekly.title)
 
+    var resetCredits: LimitResetCredits?
+    for line in lines {
+        if let m = firstMatch(#"(\d+)\s+(?:limit\s+)?resets?(?:\s+credits?)?\s+available"#, in: line),
+           let count = Int(m[1]), count > 0 {
+            var expiresAt: Double?
+            if let exp = firstMatch(#"expires?\s+in\s+([^)\n]+)"#, in: line) {
+                var secs: Double = 0
+                var matched = false
+                if let d = firstMatch(#"(\d+)\s*d"#, in: exp[1]), let days = Double(d[1]) { secs += days * 86400; matched = true }
+                if let h = firstMatch(#"(\d+)\s*h"#, in: exp[1]), let hours = Double(h[1]) { secs += hours * 3600; matched = true }
+                if let mins = firstMatch(#"(\d+)\s*m"#, in: exp[1]), let minutes = Double(mins[1]) { secs += minutes * 60; matched = true }
+                if matched && secs > 0 { expiresAt = now + secs }
+            }
+            resetCredits = LimitResetCredits(available: count, expiresAt: expiresAt)
+            break
+        }
+    }
+
     var windows: [QuotaWindow] = []
     if let s = sessionWindow { windows.append(s) }
     if let w = weeklyFallbackWindow { windows.append(w) }
     guard !windows.isEmpty else { return nil }
-    return ProviderUsage(provider: .claude, at: now, windows: windows, tooltip: "Claude Code CLI", source: "cli")
+    return ProviderUsage(provider: .claude, at: now, windows: windows, tooltip: "Claude Code CLI",
+                         source: "cli", resetCredits: resetCredits)
 }
 
 public func parseGeminiQuota(_ data: Data, now: Double) -> ProviderUsage? {

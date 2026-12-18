@@ -64,7 +64,7 @@ final class Settings: NSObject, NSMenuDelegate {
         self.soundPlayer = soundPlayer
         self.connections = connections
         super.init()
-        defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
+        defaults.register(defaults: ["timer": true, "usage": true, "providerStatus": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420,
                                      KeepAwakeMode.defaultsKey: KeepAwakeMode.off.rawValue])
         AlertPreference.register(in: defaults)
@@ -74,6 +74,9 @@ final class Settings: NSObject, NSMenuDelegate {
     var version: String { updates.version }
     var mode: MenuBarMode {
         MenuBarMode(rawValue: defaults.string(forKey: MenuBarMode.defaultsKey) ?? "") ?? .pills
+    }
+    var providerStatusEnabled: Bool {
+        defaults.bool(forKey: "providerStatus")
     }
     var enabledProviders: Set<UsageProvider> {
         guard defaults.bool(forKey: "usage") else { return [] }

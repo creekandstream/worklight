@@ -35,5 +35,7 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "quota alerts and window deduplication", run: checkQuotaAlerts),
     RegisteredCheck(name: "alert defaults and elapsed timer", run: checkStandoutDefaultsAndElapsed),
     RegisteredCheck(name: "provider binary discovery and poll backoff policy", run: checkBinaryLocatorAndPollBackoff),
+    RegisteredCheck(name: "provider statuspage and Google Cloud incident parsing", run: checkProviderStatusParsing),
+    RegisteredCheck(name: "limit reset credits parsing and relative reset countdowns", run: checkResetCreditsAndRelativeCountdowns),
     RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),
 ]

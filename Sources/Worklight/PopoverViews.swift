@@ -5,8 +5,30 @@ import WorklightCore
 final class PopoverState: ObservableObject {
     @Published var rows: [Row] = []
     @Published var usage: [ProviderUsageReading] = []
+    @Published var incidents: [UsageProvider: ProviderIncident] = [:]
     @Published var now = Date().timeIntervalSince1970
     @Published var keepAwakeMode: KeepAwakeMode = .off
+}
+
+private struct UsageProgressBar: View {
+    let remaining: Int
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let fraction = max(0, min(1, Double(remaining) / 100.0))
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.10))
+                if fraction > 0 {
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: max(6, geo.size.width * fraction))
+                }
+            }
+        }
+        .frame(height: 6)
+    }
 }
 
 struct WorklightPopover: View {
@@ -21,7 +43,13 @@ struct WorklightPopover: View {
 
     private var contentHeight: CGFloat {
         let jobs = max(1, state.rows.count) * 49
-        let usage = state.usage.reduce(0) { $0 + 32 + $1.rows(now: state.now).count * 20 }
+        let usage = state.usage.reduce(0) { total, reading in
+            let rowsHeight = reading.rows(now: state.now).reduce(0) { sum, entry in
+                sum + (entry.row.remaining != nil ? 46 : 20)
+            }
+            let creditsHeight = reading.resetCredits != nil ? 20 : 0
+            return total + 34 + rowsHeight + creditsHeight
+        }
         return min(620, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
     }
 
@@ -37,6 +65,12 @@ struct WorklightPopover: View {
         if remaining < 15 { return .red }
         if remaining <= 30 { return .orange }
         return .green
+    }
+
+    private func usageTooltip(for row: UsageRow) -> String {
+        if let tooltip = row.tooltip, !tooltip.isEmpty { return tooltip }
+        if row.resetsAt != nil, !row.text.isEmpty { return row.text }
+        return ""
     }
 
     var body: some View {
@@ -74,31 +108,85 @@ struct WorklightPopover: View {
                         Divider()
                         Text("Usage").font(.headline)
                         ForEach(state.usage, id: \.provider) { reading in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(reading.provider.rawValue).fontWeight(.medium)
-                                ForEach(Array(reading.rows(now: state.now).enumerated()), id: \.offset) { _, entry in
-                                    HStack(spacing: 6) {
-                                        Text(entry.name).lineLimit(1).frame(width: 66, alignment: .leading)
-                                        if let remaining = entry.row.remaining {
-                                            ProgressView(value: Double(remaining), total: 100)
-                                                .progressViewStyle(.linear).frame(width: 54)
-                                                .tint(headroomColor(for: remaining))
-                                            Text("\(remaining)% left").monospacedDigit()
-                                                .frame(width: 54, alignment: .trailing)
-                                            if !entry.row.text.isEmpty {
-                                                Text(entry.row.text)
-                                                    .foregroundColor(.primary.opacity(0.75))
-                                                    .lineLimit(1)
-                                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                                            } else {
-                                                Spacer(minLength: 0)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Text(reading.provider.rawValue).fontWeight(.medium)
+                                    if let incident = state.incidents[reading.provider] {
+                                        let badgeColor: Color = incident.severity.isSevere ? .red : .orange
+                                        Button {
+                                            if let url = URL(string: incident.statusPageURL) {
+                                                NSWorkspace.shared.open(url)
                                             }
-                                        } else {
-                                            Spacer(minLength: 4)
-                                            Text(entry.row.text).monospacedDigit()
-                                                .foregroundColor(.primary.opacity(0.85)).lineLimit(1)
+                                        } label: {
+                                            HStack(spacing: 4) {
+                                                Circle()
+                                                    .fill(badgeColor)
+                                                    .frame(width: 6, height: 6)
+                                                Text(incident.severity.badgeLabel)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .lineLimit(1)
+                                            }
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(badgeColor.opacity(0.16)))
+                                            .foregroundColor(badgeColor)
                                         }
-                                    }.font(.caption).help(entry.row.tooltip ?? "")
+                                        .buttonStyle(.plain)
+                                        .help("\(incident.severity.badgeLabel): \(incident.summary)")
+                                    }
+                                }
+                                ForEach(Array(reading.rows(now: state.now).enumerated()), id: \.offset) { _, entry in
+                                    if let remaining = entry.row.remaining {
+                                        let resetLabel = entry.row.relativeResetText(now: state.now)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(entry.name)
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                            UsageProgressBar(remaining: remaining, tint: headroomColor(for: remaining))
+                                            HStack(spacing: 8) {
+                                                Text("\(remaining)% left")
+                                                    .font(.caption.weight(.medium))
+                                                    .monospacedDigit()
+                                                    .foregroundColor(.primary)
+                                                Spacer(minLength: 8)
+                                                if !resetLabel.isEmpty {
+                                                    Text(resetLabel)
+                                                        .font(.caption)
+                                                        .monospacedDigit()
+                                                        .foregroundColor(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                        }
+                                        .help(usageTooltip(for: entry.row))
+                                    } else {
+                                        HStack(spacing: 8) {
+                                            Text(entry.name)
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                            Spacer(minLength: 8)
+                                            Text(entry.row.text)
+                                                .font(.caption.weight(.medium))
+                                                .monospacedDigit()
+                                                .foregroundColor(.primary)
+                                                .lineLimit(1)
+                                        }
+                                        .help(entry.row.tooltip ?? "")
+                                    }
+                                }
+                                if let credits = reading.resetCredits {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "arrow.counterclockwise.circle.fill")
+                                            .font(.caption2)
+                                            .foregroundColor(.accentColor)
+                                        Text(credits.summary(now: state.now))
+                                            .font(.caption)
+                                            .monospacedDigit()
+                                            .foregroundColor(.primary.opacity(0.85))
+                                            .lineLimit(1)
+                                    }
                                 }
                             }
                         }
@@ -186,6 +274,7 @@ struct WorklightSettingsView: View {
                 Toggle("Start at Login", isOn: Binding(get: { settings.loginEnabled }, set: { value in
                     settings.setLogin(value); revision += 1
                 }))
+                toggle("providerStatus", title: "Show provider status incidents")
                 Picker("Keep Mac awake", selection: Binding(get: { settings.keepAwakeMode.rawValue }, set: { value in
                     settings.defaults.set(value, forKey: KeepAwakeMode.defaultsKey)
                     settings.changed?(); revision += 1

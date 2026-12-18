@@ -30,6 +30,29 @@ public struct QuotaWindow: Equatable, Codable {
     }
 }
 
+public struct LimitResetCredits: Equatable, Codable {
+    public let available: Int
+    public let expiresAt: Double?
+
+    public init?(available: Int, expiresAt: Double? = nil) {
+        guard available > 0 else { return nil }
+        self.available = available
+        self.expiresAt = expiresAt
+    }
+
+    public func summary(now: Double) -> String {
+        let base = available == 1 ? "1 reset available" : "\(available) resets available"
+        if let expiresAt = expiresAt, expiresAt > now {
+            let duration = formatRelativeDuration(expiresAt - now)
+            if duration == "<1m" {
+                return "\(base) · expires <1m"
+            }
+            return "\(base) · expires in \(duration)"
+        }
+        return base
+    }
+}
+
 public struct ProviderUsage: Equatable, Codable {
     public let provider: UsageProvider
     public let at: Double
@@ -38,10 +61,12 @@ public struct ProviderUsage: Equatable, Codable {
     public let detailValue: String?
     public let tooltip: String?
     public let source: String?
+    public let resetCredits: LimitResetCredits?
 
     public init(provider: UsageProvider, at: Double, windows: [QuotaWindow],
                 detailLabel: String? = nil, detailValue: String? = nil,
-                tooltip: String? = nil, source: String? = nil) {
+                tooltip: String? = nil, source: String? = nil,
+                resetCredits: LimitResetCredits? = nil) {
         self.provider = provider
         self.at = at
         self.windows = windows
@@ -49,6 +74,7 @@ public struct ProviderUsage: Equatable, Codable {
         self.detailValue = detailValue
         self.tooltip = tooltip
         self.source = source
+        self.resetCredits = resetCredits
     }
 
     public func updated(now: Double) -> String {
@@ -95,6 +121,13 @@ public enum ProviderUsageReading: Equatable {
         }
     }
 
+    public var resetCredits: LimitResetCredits? {
+        switch self {
+        case .snapshot(let usage): return usage.resetCredits
+        case .codexLocal: return nil
+        }
+    }
+
     public func rows(now: Double, timeZone: TimeZone = .current) -> [(name: String, row: UsageRow)] {
         switch self {
         case .snapshot(let usage):
@@ -103,6 +136,31 @@ public enum ProviderUsageReading: Equatable {
             return UsagePeriod.allCases.map { ($0.title, reading.row($0, now: now, timeZone: timeZone)) }
         }
     }
+}
+
+public func formatRelativeDuration(_ seconds: Double) -> String {
+    if !seconds.isFinite || seconds < 60 {
+        return "<1m"
+    }
+    let totalMinutes = Int(seconds / 60)
+    let days = totalMinutes / (24 * 60)
+    let hours = (totalMinutes % (24 * 60)) / 60
+    let minutes = totalMinutes % 60
+    if days > 0 {
+        return hours > 0 ? "\(days)d \(hours)h" : "\(days)d"
+    }
+    if hours > 0 {
+        return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+    }
+    return "\(minutes)m"
+}
+
+public func formatRelativeReset(resetsAt: Double, now: Double) -> String {
+    let delta = resetsAt - now
+    if !delta.isFinite || delta < 60 {
+        return "Resets <1m"
+    }
+    return "Resets in \(formatRelativeDuration(delta))"
 }
 
 public func formatResetTimestamp(_ resetsAt: Double, now: Double, timeZone: TimeZone = .current) -> String {
@@ -135,7 +193,7 @@ public func formatQuotaWindow(_ window: QuotaWindow, provider: UsageProvider, ob
             let tip = "\(window.label) window reset at \(reset); no newer \(provider.rawValue) reading since \(observed)"
             return UsageRow(text: "Reset since last check", remaining: nil, tooltip: window.tooltip ?? tip)
         }
-        return UsageRow(text: "resets \(reset)", remaining: remaining, tooltip: window.tooltip)
+        return UsageRow(text: "resets \(reset)", remaining: remaining, tooltip: window.tooltip, resetsAt: resetsAt)
     }
     if let resetText = window.resetText, !resetText.isEmpty {
         return UsageRow(text: resetText, remaining: remaining, tooltip: window.tooltip)

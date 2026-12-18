@@ -39,7 +39,7 @@ public enum UsageReading: Equatable {
                 return UsageRow(text: "Reset since last check",
                                 tooltip: "\(period.title) window reset at \(reset); no newer Codex reading since \(observed)")
             }
-            return UsageRow(text: "resets \(reset)", remaining: window.remaining)
+            return UsageRow(text: "resets \(reset)", remaining: window.remaining, resetsAt: window.resets_at)
         }
     }
 }
@@ -55,4 +55,19 @@ public struct UsageRow: Equatable {
     public let text: String
     public var remaining: Int? = nil
     public var tooltip: String? = nil
+    public var resetsAt: Double? = nil
+
+    public init(text: String, remaining: Int? = nil, tooltip: String? = nil, resetsAt: Double? = nil) {
+        self.text = text
+        self.remaining = remaining
+        self.tooltip = tooltip
+        self.resetsAt = resetsAt
+    }
+
+    public func relativeResetText(now: Double) -> String {
+        if let resetsAt = resetsAt, resetsAt > now {
+            return formatRelativeReset(resetsAt: resetsAt, now: now)
+        }
+        return text
+    }
 }

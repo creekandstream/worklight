@@ -13,8 +13,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     private lazy var usagePoller = UsagePoller(home: FileManager.default.homeDirectoryForCurrentUser)
+    private lazy var statusPoller = ProviderStatusPoller()
     private let keepAwake = KeepAwakeController(power: SystemPowerAssertions())
     private var localCodexUsage: UsageReading?, liveUsage: [UsageProvider: ProviderUsage] = [:]
+    private var providerIncidents: [UsageProvider: ProviderIncident] = [:]
     private var quotaAlerts = QuotaAlertTracker()
     private var enabledProviders = Set<UsageProvider>()
     private var animation: Timer?, frame = 0
@@ -81,6 +83,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             enabledProviders = settings.enabledProviders
             usagePoller.setEnabled(enabledProviders)
             usagePoller.start()
+            statusPoller.onUpdate = { [weak self] incidents in
+                guard let self = self else { return }
+                self.providerIncidents = incidents
+                if self.popover.isShown { self.refresh(updateMenu: true) }
+            }
+            statusPoller.setEnabled(settings.providerStatusEnabled)
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
         refresh(updatePower: true); monitor.start()
@@ -90,7 +98,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
     }
     @objc private func woke() {
         monitor.model.expire(at: Date().timeIntervalSince1970); refresh(updatePower: true); monitor.wake()
-        if !demo { usagePoller.wake() }
+        if !demo {
+            usagePoller.wake()
+            statusPoller.wake()
+        }
     }
     private func glyph(for key: GlyphKey) -> NSImage {
         if let image = glyphs[key] { return image }
@@ -113,6 +124,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         if updateMenu {
             popoverState.rows = display.rows
             popoverState.usage = resolvedUsageReadings()
+            popoverState.incidents = settings.providerStatusEnabled ? providerIncidents : [:]
             popoverState.now = now
             popoverState.keepAwakeMode = settings.keepAwakeMode
         }
@@ -156,7 +168,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             liveUsage[provider] = nil
         }
         enabledProviders = providers
-        if !demo { usagePoller.setEnabled(providers) }
+        if !settings.providerStatusEnabled { providerIncidents = [:] }
+        if !demo {
+            usagePoller.setEnabled(providers)
+            statusPoller.setEnabled(settings.providerStatusEnabled)
+        }
         refresh(updateMenu: popover.isShown, updatePower: true)
     }
 
@@ -195,7 +211,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
 
     private func refreshRequested() {
         monitor.refresh(files: true)
-        if !demo { usagePoller.refreshNow() }
+        if !demo {
+            usagePoller.refreshNow()
+            if settings.providerStatusEnabled { statusPoller.refreshNow() }
+        }
     }
 
     private func showSettings() {

@@ -67,9 +67,9 @@ print('1 needs you | first: codex resume first | second: working | 1 alert | 6 a
 PY
 }
 network() {
-    # Allow only the release check and the read-only Gemini CLI quota requests.
+    # Allow only the release check, read-only Gemini CLI quota, and public provider status feeds.
     local pattern='URLSes''sion|NSURLCon''nection|NWCon''nection|CFNet''work|\bcu''rl\b|\bwg''et\b|https?''://'
-    local result matches update='Sources/Worklight/UpdateCheck.swift:'
+    local result matches update='Sources/Worklight/UpdateCheck.swift:' status='Sources/Worklight/ProviderStatusPoller.swift:'
     matches=$(/usr/bin/grep -ERH "$pattern" --exclude='.env' --exclude='*.pem' --exclude='*.key' \
         --exclude='token.json' --exclude='tokens.json' Sources scripts tools Package.swift)
     result=$?
@@ -85,6 +85,18 @@ network() {
         -e 'Sources/Worklight/GeminiQuota.swift:    private func request(_ method: String, body: [String: Any], token: String, session: URLSes''sion) -> Data? {' \
         -e 'Sources/Worklight/GeminiQuota.swift:        let endpoint = URL(string: "https:''//cloudcode-pa.googleapis.com/v1internal:" + method)!' \
         -e 'Sources/Worklight/GeminiQuota.swift:    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' \
+        -e "${status}"'final class ProviderStatusPoller: NSObject, URLSes''sionTaskDelegate {' \
+        -e "${status}"'             endpoint: URL(string: "https:''//status.openai.com/api/v2/summary.json")!,' \
+        -e "${status}"'             pageURL: "https:''//status.openai.com",' \
+        -e "${status}"'             endpoint: URL(string: "https:''//status.claude.com/api/v2/summary.json")!,' \
+        -e "${status}"'             pageURL: "https:''//status.claude.com",' \
+        -e "${status}"'             endpoint: URL(string: "https:''//status.x.ai/api/v2/summary.json")!,' \
+        -e "${status}"'             pageURL: "https:''//status.x.ai",' \
+        -e "${status}"'             endpoint: URL(string: "https:''//status.cloud.google.com/incidents.json")!,' \
+        -e "${status}"'             pageURL: "https:''//status.cloud.google.com",' \
+        -e "${status}"'            let configuration = URLSes''sionConfiguration.ephemeral' \
+        -e "${status}"'            let session = URLSes''sion(configuration: configuration, delegate: self, delegateQueue: nil)' \
+        -e "${status}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' \
         -e "${update}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' <<< "$matches"
     result=$?
     [[ $result == 1 || -z $matches ]]
@@ -232,7 +244,7 @@ no_mark_export() {
     [[ $result == 1 ]]
 }
 check 'removed mark export flag' no_mark_export
-check 'network source scan for release check and Gemini quota API' network
+check 'network source scan for release check, Gemini quota, and public provider status feeds' network
 no_status_button_tint() {
     local result
     /usr/bin/grep -Frl 'contentTintColor' Sources/
