@@ -40,9 +40,10 @@ public struct Signal {
     public let branch: String?
     public let task: String?
     public let waitReason: String?
+    public let logPath: String?
     public init(_ agent: Agent, _ id: String, _ project: String, _ event: Evidence, _ at: Double,
                 desktop: Bool = false, owner: Owner? = nil, cwd: String? = nil, branch: String? = nil,
-                task: String? = nil, waitReason: String? = nil) {
+                task: String? = nil, waitReason: String? = nil, logPath: String? = nil) {
         self.agent = agent
         self.id = id
         self.project = project
@@ -54,6 +55,7 @@ public struct Signal {
         self.branch = branch
         self.task = task
         self.waitReason = waitReason
+        self.logPath = logPath
     }
 }
 
@@ -73,6 +75,7 @@ public struct Row: Codable {
     public var branch: String?
     public var task: String?
     public var waitReason: String?
+    public var logPath: String?
     public var activeOwner: Owner? { state == .working || state == .waiting ? owner : nil }
     fileprivate var confirmedWait = false
     public var action: String {
@@ -206,9 +209,11 @@ public struct Model {
         let waitReason: String? = state == .waiting
             ? ((s.waitReason?.isEmpty == false) ? s.waitReason : (old?.state == .waiting ? old?.waitReason : nil))
             : nil
+        let logPath = (s.logPath?.isEmpty == false) ? s.logPath : old?.logPath
         sessions[key] = Row(agent: s.agent, id: s.id, project: project, state: state,
                             enteredAt: entered, lastSeen: s.at, ttl: ttl, desktop: s.desktop || old?.desktop == true,
-                            owner: owners[key]?.owner, cwd: cwd, branch: branch, task: task, waitReason: waitReason)
+                            owner: owners[key]?.owner, cwd: cwd, branch: branch, task: task, waitReason: waitReason,
+                            logPath: logPath)
         let alreadyConfirmed = old?.state == .waiting && old?.confirmedWait == true
         if state == .waiting {
             sessions[key]?.confirmedWait = alreadyConfirmed || s.event == .approval

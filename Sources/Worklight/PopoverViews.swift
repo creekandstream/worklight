@@ -4,6 +4,7 @@ import WorklightCore
 
 final class PopoverState: ObservableObject {
     @Published var rows: [Row] = []
+    @Published var clickableRowIdentities: Set<String> = []
     @Published var usage: [ProviderUsageReading] = []
     @Published var incidents: [UsageProvider: ProviderIncident] = [:]
     @Published var now = Date().timeIntervalSince1970
@@ -86,6 +87,57 @@ struct WorklightPopover: View {
         }
     }
 
+    @ViewBuilder
+    private func rowContent(for row: Row, isClickable: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(nsImage: icon(row.agent)).resizable().frame(width: 18, height: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(row.project.isEmpty ? row.agent.rawValue : row.project)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    if let branch = row.branch, !branch.isEmpty {
+                        Text(branch)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                    }
+                }
+                if let task = row.task, !task.isEmpty {
+                    Text(task)
+                        .font(.caption)
+                        .foregroundColor(.primary.opacity(0.78))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                HStack(spacing: 5) {
+                    Circle().fill(Color(nsColor: settings.rowTint(for: row.state)))
+                        .frame(width: 7, height: 7)
+                    Text(rowStatusText(for: row))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Text("· " + row.agent.rawValue)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }.font(.caption).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 4)
+            if row.state == .working && settings.defaults.bool(forKey: "timer") {
+                Text(elapsed(state.now - row.enteredAt))
+                    .monospacedDigit().font(.caption).foregroundColor(.secondary)
+            }
+            if isClickable {
+                Image(systemName: "arrow.up.right").font(.caption).foregroundColor(.secondary)
+            }
+        }.contentShape(Rectangle()).padding(.vertical, 3)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
@@ -95,53 +147,14 @@ struct WorklightPopover: View {
                         Text("No active agents").foregroundColor(.secondary).padding(.vertical, 8)
                     }
                     ForEach(state.rows, id: \.identity) { row in
-                        Button { focus(row) } label: {
-                            HStack(spacing: 10) {
-                                Image(nsImage: icon(row.agent)).resizable().frame(width: 18, height: 18)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack(spacing: 6) {
-                                        Text(row.project.isEmpty ? row.agent.rawValue : row.project)
-                                            .fontWeight(.medium)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                            .layoutPriority(1)
-                                        if let branch = row.branch, !branch.isEmpty {
-                                            Text(branch)
-                                                .font(.caption2)
-                                                .foregroundColor(.secondary)
-                                                .lineLimit(1)
-                                                .truncationMode(.middle)
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1)
-                                                .background(Capsule().fill(Color.secondary.opacity(0.14)))
-                                        }
-                                    }
-                                    if let task = row.task, !task.isEmpty {
-                                        Text(task)
-                                            .font(.caption)
-                                            .foregroundColor(.primary.opacity(0.78))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                    }
-                                    HStack(spacing: 5) {
-                                        Circle().fill(Color(nsColor: settings.rowTint(for: row.state)))
-                                            .frame(width: 7, height: 7)
-                                        Text(rowStatusText(for: row))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                        Text("· " + row.agent.rawValue)
-                                            .lineLimit(1)
-                                            .layoutPriority(1)
-                                    }.font(.caption).foregroundColor(.secondary)
-                                }
-                                Spacer(minLength: 4)
-                                if row.state == .working && settings.defaults.bool(forKey: "timer") {
-                                    Text(elapsed(state.now - row.enteredAt))
-                                        .monospacedDigit().font(.caption).foregroundColor(.secondary)
-                                }
-                                Image(systemName: "arrow.up.right").font(.caption).foregroundColor(.secondary)
-                            }.contentShape(Rectangle()).padding(.vertical, 3)
-                        }.buttonStyle(.plain)
+                        let isClickable = state.clickableRowIdentities.contains(row.identity)
+                        if isClickable {
+                            Button { focus(row) } label: {
+                                rowContent(for: row, isClickable: true)
+                            }.buttonStyle(.plain)
+                        } else {
+                            rowContent(for: row, isClickable: false)
+                        }
                     }
                     if !state.usage.isEmpty {
                         Divider()

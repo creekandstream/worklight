@@ -122,7 +122,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         if updatePower { updateKeepAwake(rows: display.rows) }
         guard let button = status?.button else { return }
         if updateMenu {
-            popoverState.rows = deduplicateDoneRows(display.rows)
+            let visibleRows = deduplicateDoneRows(display.rows)
+            popoverState.rows = visibleRows
+            popoverState.clickableRowIdentities = Set(visibleRows.compactMap { row in
+                resolveClickTarget(for: row, allowProcessScan: false) != nil ? key(row) : nil
+            })
             popoverState.usage = resolvedUsageReadings()
             popoverState.incidents = settings.providerStatusEnabled ? providerIncidents : [:]
             popoverState.now = now
@@ -279,22 +283,89 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         return nil
     }
 
-    private func activate(_ row: Row) {
-        captureOrigins([row] + monitor.model.display(at: Date().timeIntervalSince1970).rows.filter { key($0) != key(row) })
+    private func interactiveApplication(for row: Row, allowProcessScan: Bool) -> NSRunningApplication? {
         if let app = origins[key(row)], !app.isTerminated {
-            app.activate(options: [.activateIgnoringOtherApps])
-            return
+            return app
         }
-        if row.owner == nil, !row.desktop, row.state != .done,
+        if allowProcessScan, row.owner == nil, !row.desktop, row.state != .done,
            let provider = HookProvider.allCases.first(where: { $0.agent == row.agent }),
            let app = uniqueOrigin(for: provider) {
+            return app
+        }
+        guard row.desktop || row.state == .open || [.desktop, .dot, .bot].contains(row.agent) else { return nil }
+        let names = [row.agent.app] + (row.agent == .dot ? ["ChatGPT Classic"] : [])
+        return NSWorkspace.shared.runningApplications.first { names.contains($0.localizedName ?? "") }
+    }
+
+    private func resolveClickTarget(for row: Row, allowProcessScan: Bool) -> RowClickTarget? {
+        let hasInteractive = interactiveApplication(for: row, allowProcessScan: allowProcessScan) != nil
+        return resolveRowClickTarget(for: row, hasInteractiveApp: hasInteractive,
+                                     home: FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    private func activate(_ row: Row) {
+        captureOrigins([row] + monitor.model.display(at: Date().timeIntervalSince1970).rows.filter { key($0) != key(row) })
+        if let app = interactiveApplication(for: row, allowProcessScan: true) {
             app.activate(options: [.activateIgnoringOtherApps])
             return
         }
-        guard row.desktop || row.state == .open || [.desktop, .dot, .bot].contains(row.agent) else { return }
-        let names = [row.agent.app] + (row.agent == .dot ? ["ChatGPT Classic"] : [])
-        NSWorkspace.shared.runningApplications.first { names.contains($0.localizedName ?? "") }?
-            .activate(options: [.activateIgnoringOtherApps])
+        switch resolveRowClickTarget(for: row, hasInteractiveApp: false,
+                                     home: FileManager.default.homeDirectoryForCurrentUser) {
+        case .tailLog(let path):
+            openTerminalTailingLog(at: path)
+        case .openDirectory(let path):
+            openDirectoryInTerminalOrFinder(at: path)
+        case .interactiveApp, .none:
+            return
+        }
+    }
+
+    private func openTerminalTailingLog(at path: String) {
+        let command = tailLogCommand(for: path)
+        let script = """
+        on run argv
+            tell application "Terminal"
+                activate
+                do script (item 1 of argv)
+            end tell
+        end run
+        """
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", script, command]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                process.waitUntilExit()
+                if process.terminationStatus != 0 {
+                    DispatchQueue.main.async {
+                        NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                }
+            }
+        }
+    }
+
+    private func openDirectoryInTerminalOrFinder(at path: String) {
+        let dirURL = URL(fileURLWithPath: path, isDirectory: true)
+        if let terminalURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") {
+            NSWorkspace.shared.open([dirURL], withApplicationAt: terminalURL,
+                                    configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                if error != nil {
+                    DispatchQueue.main.async {
+                        NSWorkspace.shared.open(dirURL)
+                    }
+                }
+            }
+        } else {
+            NSWorkspace.shared.open(dirURL)
+        }
     }
 
     private func uniqueOrigin(for provider: HookProvider) -> NSRunningApplication? {
