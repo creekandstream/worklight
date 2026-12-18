@@ -22,7 +22,7 @@ struct WorklightPopover: View {
     private var contentHeight: CGFloat {
         let jobs = max(1, state.rows.count) * 49
         let usage = state.usage.reduce(0) { $0 + 32 + $1.rows(now: state.now).count * 20 }
-        return min(490, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
+        return min(620, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
     }
 
     private var keepAwakeBadge: String {
@@ -104,7 +104,7 @@ struct WorklightPopover: View {
                         }
                     }
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(height: contentHeight)
+            }.scrollIndicators(.hidden).frame(height: contentHeight)
             Divider()
             Button(action: toggleKeepAwake) {
                 HStack(spacing: 8) {
@@ -129,10 +129,18 @@ struct WorklightPopover: View {
                 .padding(.vertical, 8)
             }.buttonStyle(.plain)
             Divider()
-            HStack {
-                Button("Refresh", action: refresh)
+            HStack(spacing: 12) {
+                Button(action: refresh) {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .help("Refresh")
+                .accessibilityLabel("Refresh")
                 Spacer()
-                Button("Settings…", action: openSettings)
+                Button(action: openSettings) {
+                    Image(systemName: "gearshape")
+                }
+                .help("Settings")
+                .accessibilityLabel("Settings")
                 Button("Quit", action: quit)
             }.buttonStyle(.borderless).padding(12)
         }.frame(width: 340)
