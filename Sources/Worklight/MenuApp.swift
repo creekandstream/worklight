@@ -44,6 +44,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             state: popoverState, settings: settings,
             icon: { [weak self] agent in self?.glyph(for: GlyphKey(agent: agent)) ?? NSImage() },
             focus: { [weak self] row in self?.activate(row); self?.popover.performClose(nil) },
+            toggleKeepAwake: { [weak self] in self?.toggleKeepAwake() },
             refresh: { [weak self] in self?.refreshRequested() },
             openSettings: { [weak self] in self?.showSettings() },
             quit: { NSApp.terminate(nil) }))
@@ -113,6 +114,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             popoverState.rows = display.rows
             popoverState.usage = resolvedUsageReadings()
             popoverState.now = now
+            popoverState.keepAwakeMode = settings.keepAwakeMode
         }
         let moving = display.pills.first?.state == .working && settings.defaults.bool(forKey: "animation")
         if moving && animation == nil {
@@ -156,6 +158,12 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         enabledProviders = providers
         if !demo { usagePoller.setEnabled(providers) }
         refresh(updateMenu: popover.isShown, updatePower: true)
+    }
+
+    private func toggleKeepAwake() {
+        let next: KeepAwakeMode = settings.keepAwakeMode == .off ? .always : .off
+        settings.defaults.set(next.rawValue, forKey: KeepAwakeMode.defaultsKey)
+        settingsChanged()
     }
 
     private func updateKeepAwake(rows: [Row]) {

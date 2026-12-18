@@ -6,6 +6,7 @@ final class PopoverState: ObservableObject {
     @Published var rows: [Row] = []
     @Published var usage: [ProviderUsageReading] = []
     @Published var now = Date().timeIntervalSince1970
+    @Published var keepAwakeMode: KeepAwakeMode = .off
 }
 
 struct WorklightPopover: View {
@@ -13,6 +14,7 @@ struct WorklightPopover: View {
     let settings: Settings
     let icon: (Agent) -> NSImage
     let focus: (Row) -> Void
+    let toggleKeepAwake: () -> Void
     let refresh: () -> Void
     let openSettings: () -> Void
     let quit: () -> Void
@@ -23,13 +25,27 @@ struct WorklightPopover: View {
         return min(490, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
     }
 
+    private var keepAwakeBadge: String {
+        switch state.keepAwakeMode {
+        case .off: return "Off"
+        case .working: return "While working"
+        case .always: return "On"
+        }
+    }
+
+    private func headroomColor(for remaining: Int) -> Color {
+        if remaining < 15 { return .red }
+        if remaining <= 30 { return .orange }
+        return .green
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Active Jobs").font(.headline)
+                    Text("Agents").font(.headline)
                     if state.rows.isEmpty {
-                        Text("No active jobs").foregroundColor(.secondary).padding(.vertical, 8)
+                        Text("No active agents").foregroundColor(.secondary).padding(.vertical, 8)
                     }
                     ForEach(state.rows, id: \.identity) { row in
                         Button { focus(row) } label: {
@@ -62,15 +78,26 @@ struct WorklightPopover: View {
                                 Text(reading.provider.rawValue).fontWeight(.medium)
                                 ForEach(Array(reading.rows(now: state.now).enumerated()), id: \.offset) { _, entry in
                                     HStack(spacing: 6) {
-                                        Text(entry.name).lineLimit(1)
-                                        Spacer(minLength: 4)
+                                        Text(entry.name).lineLimit(1).frame(width: 66, alignment: .leading)
                                         if let remaining = entry.row.remaining {
                                             ProgressView(value: Double(remaining), total: 100)
-                                                .progressViewStyle(.linear).frame(width: 45)
-                                                .tint(remaining <= 10 ? .orange : .accentColor)
-                                            Text("\(remaining)%").monospacedDigit()
+                                                .progressViewStyle(.linear).frame(width: 54)
+                                                .tint(headroomColor(for: remaining))
+                                            Text("\(remaining)% left").monospacedDigit()
+                                                .frame(width: 54, alignment: .trailing)
+                                            if !entry.row.text.isEmpty {
+                                                Text(entry.row.text)
+                                                    .foregroundColor(.primary.opacity(0.75))
+                                                    .lineLimit(1)
+                                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                                            } else {
+                                                Spacer(minLength: 0)
+                                            }
+                                        } else {
+                                            Spacer(minLength: 4)
+                                            Text(entry.row.text).monospacedDigit()
+                                                .foregroundColor(.primary.opacity(0.85)).lineLimit(1)
                                         }
-                                        Text(entry.row.text).foregroundColor(.secondary).lineLimit(1)
                                     }.font(.caption).help(entry.row.tooltip ?? "")
                                 }
                             }
@@ -79,13 +106,36 @@ struct WorklightPopover: View {
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             }.frame(height: contentHeight)
             Divider()
+            Button(action: toggleKeepAwake) {
+                HStack(spacing: 8) {
+                    Image(systemName: state.keepAwakeMode == .off ? "cup.and.saucer" : "cup.and.saucer.fill")
+                        .foregroundColor(state.keepAwakeMode == .off ? .secondary : .accentColor)
+                    Text("Keep awake")
+                        .fontWeight(state.keepAwakeMode == .off ? .regular : .medium)
+                    Spacer()
+                    Text(keepAwakeBadge)
+                        .font(.caption.weight(.medium))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule().fill(state.keepAwakeMode == .off
+                                           ? Color.secondary.opacity(0.18)
+                                           : Color.accentColor.opacity(0.2))
+                        )
+                        .foregroundColor(state.keepAwakeMode == .off ? .secondary : .accentColor)
+                }
+                .contentShape(Rectangle())
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }.buttonStyle(.plain)
+            Divider()
             HStack {
                 Button("Refresh", action: refresh)
                 Spacer()
                 Button("Settings…", action: openSettings)
                 Button("Quit", action: quit)
             }.buttonStyle(.borderless).padding(12)
-        }.frame(width: 332)
+        }.frame(width: 340)
     }
 }
 
@@ -117,6 +167,9 @@ struct WorklightSettingsView: View {
             general.tabItem { Label("General", systemImage: "gearshape") }
             providers.tabItem { Label("Providers", systemImage: "square.grid.2x2") }
         }.padding(16).frame(width: 470, height: 515)
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            revision += 1
+        }
     }
 
     private var general: some View {
