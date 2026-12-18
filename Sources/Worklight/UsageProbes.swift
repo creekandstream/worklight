@@ -23,8 +23,10 @@ struct UsageProbes {
     }
 
     func probe(_ provider: UsageProvider, now: Double = Date().timeIntervalSince1970) -> ProbeResult {
+        if provider == .gemini { return GeminiQuota(home: home, timeout: timeout).probe(now: now) }
         guard let executable = locate(provider) else { return .unavailable }
         switch provider {
+        case .gemini: return .unavailable
         case .codex:
             return probeCodex(executable: executable, now: now)
         case .antigravity:
@@ -445,6 +447,8 @@ final class UsagePoller {
     private var pollStates: [UsageProvider: ProviderPollState] = [:]
     private var inFlight: Set<UsageProvider> = []
     private var snapshots: [UsageProvider: ProviderUsage] = [:]
+    private var enabled = Set(UsageProvider.allCases)
+    private var revisions: [UsageProvider: Int] = [:]
     var onUpdate: (([UsageProvider: ProviderUsage]) -> Void)?
 
     var codexInstalled: Bool {
@@ -467,10 +471,33 @@ final class UsagePoller {
         t.resume()
     }
 
+    func setEnabled(_ providers: Set<UsageProvider>) {
+        queue.async {
+            guard self.enabled != providers else { return }
+            for provider in self.enabled.symmetricDifference(providers) {
+                self.revisions[provider, default: 0] += 1
+                self.snapshots[provider] = nil
+                self.pollStates[provider] = nil
+            }
+            self.enabled = providers
+            self.publish()
+            self.poll(menuOpen: false)
+        }
+    }
+
+    private func publish() {
+        let copy = snapshots
+        DispatchQueue.main.async { self.onUpdate?(copy) }
+    }
+
     func refreshIfStale() {
         queue.async { [weak self] in
             self?.poll(menuOpen: true)
         }
+    }
+
+    func refreshNow() {
+        queue.async { self.poll(menuOpen: true, force: true) }
     }
 
     func wake() {
@@ -485,23 +512,28 @@ final class UsagePoller {
         }
     }
 
-    private func poll(menuOpen: Bool) {
+    private func poll(menuOpen: Bool, force: Bool = false) {
         let now = Date().timeIntervalSince1970
         let due = UsageProvider.allCases.filter { provider in
-            guard !inFlight.contains(provider) else { return false }
+            guard enabled.contains(provider), !inFlight.contains(provider) else { return false }
             let state = pollStates[provider] ?? ProviderPollState()
-            return state.shouldPoll(now: now, menuOpen: menuOpen, policy: policy)
+            return force ? now >= state.nextAllowedAttempt : state.shouldPoll(now: now, menuOpen: menuOpen, policy: policy)
         }
         guard !due.isEmpty else { return }
 
         for provider in due {
             inFlight.insert(provider)
+            let revision = revisions[provider, default: 0]
             probeQueue.async { [weak self] in
                 guard let self = self else { return }
                 let observed = Date().timeIntervalSince1970
                 let result = self.probes.probe(provider, now: observed)
                 self.queue.async {
                     self.inFlight.remove(provider)
+                    guard self.enabled.contains(provider), self.revisions[provider, default: 0] == revision else {
+                        self.poll(menuOpen: false)
+                        return
+                    }
                     var state = self.pollStates[provider] ?? ProviderPollState()
                     let finishTime = Date().timeIntervalSince1970
                     var changed = false
@@ -524,10 +556,7 @@ final class UsagePoller {
                     }
                     self.pollStates[provider] = state
                     if changed {
-                        let copy = self.snapshots
-                        DispatchQueue.main.async {
-                            self.onUpdate?(copy)
-                        }
+                        self.publish()
                     }
                 }
             }

@@ -30,6 +30,10 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "Grok ACP billing RPC and CLI JSON usage parsing", run: checkGrokUsageParsing),
     RegisteredCheck(name: "Claude PTY usage parsing and missing-auth handling", run: checkClaudePTYUsageParsing),
     RegisteredCheck(name: "Muse Code usage JSON parsing and empty-window handling", run: checkMuseUsageParsing),
+    RegisteredCheck(name: "Gemini CLI quota payload and error handling", run: checkGeminiQuota),
+    RegisteredCheck(name: "Gemini CLI missing and expired credentials", run: checkGeminiCredentials),
+    RegisteredCheck(name: "quota alerts and window deduplication", run: checkQuotaAlerts),
+    RegisteredCheck(name: "alert defaults and elapsed timer", run: checkStandoutDefaultsAndElapsed),
     RegisteredCheck(name: "provider binary discovery and poll backoff policy", run: checkBinaryLocatorAndPollBackoff),
     RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),
 ]

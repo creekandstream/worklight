@@ -1,24 +1,27 @@
 import AppKit
+import SwiftUI
+import Darwin
+import LibProc
 import UserNotifications
 import WorklightCore
 
-final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
+final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
     private var status: NSStatusItem?
-    private let menu = NSMenu()
+    private let popover = NSPopover()
+    private let popoverState = PopoverState()
+    private var settingsWindow: NSWindow?
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
     private lazy var usagePoller = UsagePoller(home: FileManager.default.homeDirectoryForCurrentUser)
     private let keepAwake = KeepAwakeController(power: SystemPowerAssertions())
     private var localCodexUsage: UsageReading?, liveUsage: [UsageProvider: ProviderUsage] = [:]
+    private var quotaAlerts = QuotaAlertTracker()
+    private var enabledProviders = Set<UsageProvider>()
     private var animation: Timer?, frame = 0
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
-    private var sessionItems: [MenuRowIdentity: NSMenuItem] = [:]
-    private let emptySessions = NSMenuItem(title: "No active sessions", action: nil, keyEquivalent: "")
-    private var showUsageSection = false
-    private var usageItems: [(provider: UsageProvider, item: NSMenuItem)] = []
-    private var usageSeparator = NSMenuItem.separator()
-    private weak var highlightedView: NSView?
+    private var appliedQuota: Int?
+    private var origins: [String: NSRunningApplication] = [:]
     private var center: UNUserNotificationCenter?
     private var glyphs: [GlyphKey: NSImage] = [:]
     private var statusAppearanceObservation: NSKeyValueObservation?
@@ -35,21 +38,30 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
             self?.refresh()
         }
         logStatus("created status item")
-        menu.delegate = self
-        status?.menu = menu
-        settings.changed = { [weak self] in self?.refresh(updatePower: true) }
+        popover.behavior = .transient
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: WorklightPopover(
+            state: popoverState, settings: settings,
+            icon: { [weak self] agent in self?.glyph(for: GlyphKey(agent: agent)) ?? NSImage() },
+            focus: { [weak self] row in self?.activate(row); self?.popover.performClose(nil) },
+            refresh: { [weak self] in self?.refreshRequested() },
+            openSettings: { [weak self] in self?.showSettings() },
+            quit: { NSApp.terminate(nil) }))
+        status?.button?.target = self
+        status?.button?.action = #selector(togglePopover)
+        settings.changed = { [weak self] in self?.settingsChanged() }
         if !demo { settings.migrateConnectionsAtLaunch() }
         if !demo && Bundle.main.bundleIdentifier != nil {
             settings.reconcileLoginAtLaunch()
             center = UNUserNotificationCenter.current()
             center?.delegate = self
-            center?.requestAuthorization(options: [.alert]) { _, _ in }
         }
         monitor.update = { [weak self] alerts, usage, _ in
             guard let self = self else { return }
             let now = Date().timeIntervalSince1970
             self.localCodexUsage = usage
             let rows = self.monitor.model.display(at: now).rows
+            self.captureOrigins(rows)
             // A request already resolved within this read has nothing left to review.
             for alert in alerts where rows.contains(where: { $0.id == alert.id && $0.agent == alert.agent && $0.state == alert.state }) {
                 self.deliver(alert)
@@ -59,11 +71,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if !demo {
             usagePoller.onUpdate = { [weak self] snapshots in
                 guard let self = self else { return }
-                self.liveUsage = snapshots
-                if self.menuTimer != nil {
-                    self.refresh(updateMenu: true)
+                self.liveUsage = snapshots.filter { self.enabledProviders.contains($0.key) }
+                for (provider, snapshot) in snapshots where self.enabledProviders.contains(provider) {
+                    for alert in self.quotaAlerts.observe(snapshot) { self.deliverQuota(alert, provider: provider) }
                 }
+                self.refresh(updateMenu: self.popover.isShown)
             }
+            enabledProviders = settings.enabledProviders
+            usagePoller.setEnabled(enabledProviders)
             usagePoller.start()
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
@@ -95,8 +110,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         if updatePower { updateKeepAwake(rows: display.rows) }
         guard let button = status?.button else { return }
         if updateMenu {
-            refreshMenu(rows: display.rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"),
-                        tint: settings.rowTint)
+            popoverState.rows = display.rows
+            popoverState.usage = resolvedUsageReadings()
+            popoverState.now = now
         }
         let moving = display.pills.first?.state == .working && settings.defaults.bool(forKey: "animation")
         if moving && animation == nil {
@@ -116,25 +132,30 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         }
         guard let values = values else { return }
         let changes = values.changes(from: appliedStatus)
-        if changes.contains(.image) {
-            button.image = renderStatusImage(values, glyph: glyph(for:))
+        let quota = settings.mode == .quota ? liveUsage.values
+            .filter { enabledProviders.contains($0.provider) }
+            .flatMap { $0.windows.filter { $0.resetsAt.map { $0 > now } != false }.compactMap(\.remainingPercent) }.min() : nil
+        if changes.contains(.image) || quota != appliedQuota {
+            let image = renderStatusImage(values, glyph: glyph(for:))
+            button.image = quota.map { renderQuotaBar(image, remaining: $0) } ?? image
             logStatus("image title=\(String(reflecting: display.title)), frame=\(frame), highContrast=\(values.idleGlyph?.highContrast == true)")
         }
-        if changes.contains(.accessibilityLabel) {
-            button.setAccessibilityLabel(values.accessibilityLabel)
+        if changes.contains(.accessibilityLabel) || quota != appliedQuota {
+            button.setAccessibilityLabel(values.accessibilityLabel + (quota.map { ", tightest quota \($0)%" } ?? ""))
             logStatus("accessibilityLabel=\(String(reflecting: values.accessibilityLabel))")
         }
         appliedStatus = values
+        appliedQuota = quota
     }
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard menuTimer == nil else { return }
-        let now = Date().timeIntervalSince1970
-        monitor.checkOwners(at: now)
-        let rows = monitor.model.display(at: now).rows
-        updateKeepAwake(rows: rows)
-        rebuildMenu(showUsage: settings.defaults.bool(forKey: "usage"),
-                    options: settings.menu(keepAwakeActive: keepAwake.isActive))
-        refreshMenu(rows: rows, now: now, showTimer: settings.defaults.bool(forKey: "timer"), tint: settings.rowTint)
+    private func settingsChanged() {
+        let providers = settings.enabledProviders
+        for provider in enabledProviders.subtracting(providers) {
+            quotaAlerts.forget(provider)
+            liveUsage[provider] = nil
+        }
+        enabledProviders = providers
+        if !demo { usagePoller.setEnabled(providers) }
+        refresh(updateMenu: popover.isShown, updatePower: true)
     }
 
     private func updateKeepAwake(rows: [Row]) {
@@ -142,82 +163,57 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
                          now: ProcessInfo.processInfo.systemUptime)
     }
 
-    private func rebuildMenu(showUsage: Bool, options: NSMenu) {
-        menu.removeAllItems()
-        sessionItems.removeAll()
-        usageItems.removeAll()
-        showUsageSection = showUsage
-        menu.addItem(emptySessions)
-        if showUsage {
-            usageSeparator = .separator()
-            usageSeparator.isHidden = true
-            menu.addItem(usageSeparator)
-        }
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Options", action: nil, keyEquivalent: "").submenu = options
-    }
-
-    func menuWillOpen(_ menu: NSMenu) {
+    @objc private func togglePopover() {
+        if popover.isShown { popover.performClose(nil); return }
+        guard let button = status?.button else { return }
         let now = Date().timeIntervalSince1970
+        monitor.checkOwners(at: now)
         doneSeenAt = now
-        refresh(updateMenu: true)
-        if !demo && settings.defaults.bool(forKey: "usage") {
-            usagePoller.refreshIfStale()
-        }
-        menuTimer?.invalidate()
+        refresh(updateMenu: true, updatePower: true)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if !demo { usagePoller.refreshIfStale() }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.refresh(updateMenu: true)
         }
+        timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         menuTimer = timer
     }
-    func menuDidClose(_ menu: NSMenu) {
+
+    func popoverDidClose(_ notification: Notification) {
         menuTimer?.invalidate()
         menuTimer = nil
     }
-    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
-        highlightedView?.needsDisplay = true
-        highlightedView = item?.view
-        highlightedView?.needsDisplay = true
+
+    private func refreshRequested() {
+        monitor.refresh(files: true)
+        if !demo { usagePoller.refreshNow() }
     }
-    private func refreshMenu(rows: [Row], now: Double, showTimer: Bool, tint: (State) -> NSColor) {
-        let identities = rows.map(MenuRowIdentity.init)
-        if menuRowUpdate(from: Array(sessionItems.keys), to: identities) == .rebuild {
-            rebuildSessionItems(identities)
+
+    private func showSettings() {
+        popover.performClose(nil)
+        if settingsWindow == nil {
+            let view = WorklightSettingsView(settings: settings, authorize: { [weak self] in
+                self?.center?.requestAuthorization(options: [.alert]) { _, _ in }
+            })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Worklight Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
         }
-        if emptySessions.isHidden == rows.isEmpty { emptySessions.isHidden = !rows.isEmpty }
-        for (identity, row) in zip(identities, rows) {
-            guard let item = sessionItems[identity], let view = item.view as? SessionMenuView else { continue }
-            view.update(row, now: now, showTimer: showTimer, dot: tint(row.state))
-            if item.toolTip != row.target { item.toolTip = row.target }
-            item.representedObject = row
-        }
-        refreshUsage(now: now)
-    }
-    private func rebuildSessionItems(_ identities: [MenuRowIdentity]) {
-        let highlighted = menu.highlightedItem
-        // Leave a surviving highlighted item attached while inserting rows around it.
-        let preserved = identities.compactMap { sessionItems[$0] }.first { $0 === highlighted }
-        for item in sessionItems.values where item !== preserved { menu.removeItem(item) }
-        let oldItems = sessionItems
-        sessionItems.removeAll()
-        for (index, identity) in identities.enumerated() {
-            let item = oldItems[identity] ?? NSMenuItem(title: "", action: #selector(openRow), keyEquivalent: "")
-            if oldItems[identity] == nil {
-                item.view = SessionMenuView(icon: glyph(for: GlyphKey(agent: identity.agent)))
-                item.target = self
-            }
-            if item !== preserved { menu.insertItem(item, at: index) }
-            sessionItems[identity] = item
-        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
     private func resolvedUsageReadings() -> [ProviderUsageReading] {
         var readings: [ProviderUsageReading] = []
         let codexInstalled = !demo && usagePoller.codexInstalled
-        for provider in UsageProvider.allCases {
+        for provider in UsageProvider.allCases where settings.enabledProviders.contains(provider) {
             if provider == .codex {
                 if let reading = resolveCodexUsage(live: liveUsage[.codex], local: localCodexUsage,
                                                    codexInstalled: codexInstalled) {
+                    if case .codexLocal(.problem) = reading { continue }
                     readings.append(reading)
                 }
             } else if let snapshot = liveUsage[provider] {
@@ -227,71 +223,92 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNoti
         return readings
     }
 
-    private func refreshUsage(now: Double) {
-        guard showUsageSection else { return }
-        let readings = resolvedUsageReadings()
-        let hidden = readings.isEmpty
-        if usageSeparator.isHidden != hidden { usageSeparator.isHidden = hidden }
-        let wantedProviders = readings.map(\.provider)
-        let currentProviders = usageItems.map(\.provider)
-        if wantedProviders != currentProviders {
-            for entry in usageItems { menu.removeItem(entry.item) }
-            usageItems.removeAll()
-            let anchor = menu.index(of: usageSeparator)
-            if anchor >= 0 {
-                for (offset, reading) in readings.enumerated() {
-                    let item = NSMenuItem(title: reading.heading, action: nil, keyEquivalent: "")
-                    let view = UsageMenuView(frame: .zero)
-                    view.update(reading, now: now, showTopDivider: offset > 0)
-                    item.view = view
-                    menu.insertItem(item, at: anchor + 1 + offset)
-                    usageItems.append((reading.provider, item))
-                }
-            }
-        } else {
-            for (offset, (reading, entry)) in zip(readings, usageItems).enumerated() {
-                if let view = entry.item.view as? UsageMenuView {
-                    view.update(reading, now: now, showTopDivider: offset > 0)
-                }
+    private func key(_ row: Row) -> String { row.agent.rawValue + "/" + row.id }
+
+    private func captureOrigins(_ rows: [Row]) {
+        let keys = Set(rows.map(key))
+        origins = origins.filter { keys.contains($0.key) && !$0.value.isTerminated }
+        for row in rows {
+            if let owner = row.owner, processLiveness(owner) == .alive,
+               let app = originatingApplication(pid: owner.pid) {
+                origins[key(row)] = app
             }
         }
     }
-    @objc private func openRow(_ item: NSMenuItem) {
-        guard let r = item.representedObject as? Row else { return }
-        activate(r)
+
+    private func originatingApplication(pid: pid_t) -> NSRunningApplication? {
+        var current = pid
+        var visited = Set<pid_t>()
+        while current > 1 && visited.insert(current).inserted {
+            if let app = NSRunningApplication(processIdentifier: current),
+               app.activationPolicy != .prohibited, app.bundleIdentifier != nil { return app }
+            var info = kinfo_proc()
+            var size = MemoryLayout.size(ofValue: info)
+            var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, current]
+            guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0,
+                  size == MemoryLayout.size(ofValue: info) else { return nil }
+            current = info.kp_eproc.e_ppid
+        }
+        return nil
     }
+
     private func activate(_ row: Row) {
-        let workspace = NSWorkspace.shared
-        if row.target.hasPrefix("codex://"), let url = URL(string: row.target), workspace.open(url) { return }
-        if row.state != .open && validID(row.id), [.codex, .claude, .grok].contains(row.agent) {
-            let command = row.agent == .codex ? "codex resume " + row.id : row.target
-            // Only fixed executable/option names and a validated opaque ID enter Terminal.
-            var error: NSDictionary?
-            let script = "tell application \"Terminal\"\nactivate\ndo script \"\(command)\"\nend tell"
-            NSAppleScript(source: script)?.executeAndReturnError(&error)
-            if error == nil { return }
+        captureOrigins([row] + monitor.model.display(at: Date().timeIntervalSince1970).rows.filter { key($0) != key(row) })
+        if let app = origins[key(row)], !app.isTerminated {
+            app.activate(options: [.activateIgnoringOtherApps])
+            return
         }
-        let names = row.agent == .antigravity ? ["Terminal"] :
-            [row.agent.app] + (row.agent == .dot ? ["ChatGPT Classic"] : []) +
-            ([Agent.codex, .claude, .grok].contains(row.agent) ? ["Terminal"] : [])
-        for name in names {
-            let running = workspace.runningApplications.first { $0.localizedName == name }
-            if running?.activate(options: [.activateIgnoringOtherApps]) == true { return }
-            let locations = ["/Applications", NSHomeDirectory() + "/Applications", "/System/Applications/Utilities"]
-            for folder in locations {
-                let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".app")
-                if FileManager.default.fileExists(atPath: url.path) {
-                    workspace.openApplication(at: url, configuration: .init()); return
-                }
-            }
+        if row.owner == nil, !row.desktop, row.state != .done,
+           let provider = HookProvider.allCases.first(where: { $0.agent == row.agent }),
+           let app = uniqueOrigin(for: provider) {
+            app.activate(options: [.activateIgnoringOtherApps])
+            return
         }
+        guard row.desktop || row.state == .open || [.desktop, .dot, .bot].contains(row.agent) else { return }
+        let names = [row.agent.app] + (row.agent == .dot ? ["ChatGPT Classic"] : [])
+        NSWorkspace.shared.runningApplications.first { names.contains($0.localizedName ?? "") }?
+            .activate(options: [.activateIgnoringOtherApps])
     }
-    private func deliver(_ alert: Alert) {
+
+    private func uniqueOrigin(for provider: HookProvider) -> NSRunningApplication? {
+        let capacity = proc_listallpids(nil, 0) + 64
+        guard capacity > 64 else { return nil }
+        var pids = [Int32](repeating: 0, count: Int(capacity))
+        let count = proc_listallpids(&pids, capacity * 4)
+        var path = [CChar](repeating: 0, count: 4096)
+        var candidates = [pid_t: NSRunningApplication]()
+        for pid in pids.prefix(Int(max(0, count))) {
+            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0,
+                  provider.executables.contains((String(cString: path) as NSString).lastPathComponent),
+                  let app = originatingApplication(pid: pid) else { continue }
+            candidates[app.processIdentifier] = app
+            if candidates.count > 1 { return nil }
+        }
+        return candidates.values.first
+    }
+
+    private func deliverQuota(_ alert: QuotaAlert, provider: UsageProvider) {
+        guard !settings.model.silent(at: Date().timeIntervalSince1970) else { return }
+        let preference: AlertPreference
+        let title: String
+        let window: String
+        switch alert {
+        case .low(let label): preference = .lowQuota; title = "Low quota"; window = label
+        case .reset(let label): preference = .quotaReset; title = "Quota reset"; window = label
+        }
+        guard settings.defaults.bool(forKey: preference.rawValue) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = provider.rawValue + " · " + title
+        content.body = window
+        center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+    private func deliver(_ alert: WorklightCore.Alert) {
         let name = settings.defaults.string(forKey: alert.state == .waiting ? "needsSound" : "doneSound") ?? "None"
         settings.playSound(name)
-        guard alert.state == .waiting else { return }
+        let preference: AlertPreference = alert.state == .waiting ? .needsYou : .done
+        guard settings.defaults.bool(forKey: preference.rawValue) else { return }
         let content = UNMutableNotificationContent()
-        content.title = "\(alert.agent.rawValue) needs you"; content.body = alert.project
+        content.title = alert.agent.rawValue + (alert.state == .waiting ? " needs you" : " done"); content.body = alert.project
         content.userInfo = ["id": alert.id, "agent": alert.agent.rawValue]
         center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }

@@ -220,5 +220,8 @@ public struct Model {
 
 public func elapsed(_ seconds: Double) -> String {
     let n = Int(max(0, seconds))
-    return n < 60 ? "\(n)s" : n < 3600 ? "\(n / 60)m" : "\(n / 3600)h"
+    if n < 60 { return "\(n)s" }
+    if n < 3600 { return "\(n / 60)m" }
+    let minutes = n % 3600 / 60
+    return minutes == 0 ? "\(n / 3600)h" : "\(n / 3600)h \(minutes)m"
 }

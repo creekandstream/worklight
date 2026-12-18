@@ -3,6 +3,7 @@ import Foundation
 public enum UsageProvider: String, CaseIterable, Hashable, Codable {
     case codex = "Codex"
     case antigravity = "Antigravity"
+    case gemini = "Gemini CLI"
     case grok = "Grok"
     case claude = "Claude"
     case muse = "Muse Code"

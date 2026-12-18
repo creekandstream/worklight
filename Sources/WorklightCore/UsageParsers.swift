@@ -20,6 +20,9 @@ public enum BinaryLocator {
                 "/opt/homebrew/bin/agy",
                 "/usr/local/bin/agy"
             ]
+        case .gemini:
+            binaryName = "gemini"
+            fixed = [home.appendingPathComponent(".local/bin/gemini").path, "/opt/homebrew/bin/gemini", "/usr/local/bin/gemini"]
         case .grok:
             binaryName = "grok"
             fixed = [
@@ -736,4 +739,32 @@ public func parseClaudeUsagePTY(_ output: String, now: Double, timeZone: TimeZon
     if let w = weeklyFallbackWindow { windows.append(w) }
     guard !windows.isEmpty else { return nil }
     return ProviderUsage(provider: .claude, at: now, windows: windows, tooltip: "Claude Code CLI", source: "cli")
+}
+
+public func parseGeminiQuota(_ data: Data, now: Double) -> ProviderUsage? {
+    guard let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          response["error"] == nil, let buckets = response["buckets"] as? [[String: Any]] else { return nil }
+    var windows: [String: QuotaWindow] = [:]
+    for bucket in buckets {
+        guard let model = bucket["modelId"] as? String, !model.isEmpty,
+              let fraction = bucket["remainingFraction"] as? Double,
+              fraction.isFinite, (0...1).contains(fraction) else { continue }
+        let type = bucket["tokenType"] as? String ?? "REQUESTS"
+        let label = type == "REQUESTS" ? model : "\(model) (\(type))"
+        let remaining = Int((fraction * 100).rounded(.down))
+        if let existing = windows[label]?.remainingPercent, existing <= remaining { continue }
+        windows[label] = QuotaWindow(label: label, remainingPercent: remaining,
+                                     resetsAt: parseISO8601(bucket["resetTime"] as? String))
+    }
+    guard !windows.isEmpty else { return nil }
+    return ProviderUsage(provider: .gemini, at: now, windows: windows.values.sorted { $0.label < $1.label }, source: "live")
+}
+
+public func geminiAccessToken(home: URL, now: Double) -> String? {
+    let url = home.appendingPathComponent(".gemini/oauth_creds.json")
+    guard let data = try? Data(contentsOf: url),
+          let credentials = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let expiry = credentials["expiry_date"] as? Double, expiry / 1000 > now,
+          let token = credentials["access_token"] as? String, !token.isEmpty else { return nil }
+    return token
 }

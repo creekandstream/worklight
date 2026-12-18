@@ -1,5 +1,8 @@
 import Foundation
 import WorklightCore
+#if SWIFT_PACKAGE
+@testable import Worklight
+#endif
 
 private let eastern = TimeZone(identifier: "America/New_York")!
 private let baseNow = 1_797_576_443.0 // 2026-12-18 01:47:23 EST (06:47:23 UTC)
@@ -397,4 +400,71 @@ func checkBinaryLocatorAndPollBackoff() throws {
     state.record(.unavailable, at: 4000, policy: policy)
     try check(!state.shouldPoll(now: 4599, menuOpen: true, policy: policy), "unavailable provider cools down")
     try check(state.shouldPoll(now: 4600, menuOpen: false, policy: policy), "unavailable provider rechecks after cooldown")
+}
+
+func checkGeminiQuota() throws {
+    let data = Data("""
+    {"buckets":[
+        {"modelId":"gemini-pro","tokenType":"REQUESTS","remainingFraction":0.42,"resetTime":"2026-12-19T00:00:00Z"},
+        {"modelId":"gemini-flash","tokenType":"REQUESTS","remainingFraction":1.0},
+        {"modelId":"invalid","remainingFraction":2.0}
+    ]}
+    """.utf8)
+    let usage = parseGeminiQuota(data, now: baseNow)
+    try check(usage?.provider == .gemini && usage?.windows.count == 2, "separate Gemini pool")
+    try check(usage?.windows.first?.remainingPercent == 100, "full quota without remainingAmount")
+    try check(usage?.windows.last?.remainingPercent == 42 && usage?.windows.last?.resetsAt != nil, "fraction and reset time")
+    try check(parseGeminiQuota(Data(#"{"error":{"code":401}}"#.utf8), now: baseNow) == nil, "auth failure")
+    try check(parseGeminiQuota(Data(#"{"buckets":[]}"#.utf8), now: baseNow) == nil, "empty quota")
+    try check(parseGeminiQuota(Data("bad response".utf8), now: baseNow) == nil, "malformed response")
+}
+
+func checkGeminiCredentials() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    try check(geminiAccessToken(home: home, now: 10) == nil, "missing credentials")
+    let folder = home.appendingPathComponent(".gemini")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appendingPathComponent("oauth_creds.json")
+    try Data(#"{"access_token":"fixture","expiry_date":20000}"#.utf8).write(to: url)
+    try check(geminiAccessToken(home: home, now: 10) == "fixture", "valid cached credentials")
+    try check(geminiAccessToken(home: home, now: 20) == nil, "expired credentials")
+    try Data("invalid JSON".utf8).write(to: url)
+    try check(geminiAccessToken(home: home, now: 10) == nil, "invalid credentials")
+}
+
+func checkQuotaAlerts() throws {
+    var tracker = QuotaAlertTracker()
+    func usage(_ remaining: Int, at: Double, reset: Double, provider: UsageProvider = .codex) -> ProviderUsage {
+        ProviderUsage(provider: provider, at: at, windows: [
+            QuotaWindow(label: "5-hour", remainingPercent: remaining, resetsAt: reset)
+        ])
+    }
+    try check(tracker.observe(usage(30, at: 1, reset: 100)).isEmpty, "baseline")
+    try check(tracker.observe(usage(10, at: 2, reset: 100)) == [.low("5-hour")], "threshold crossing")
+    try check(tracker.observe(usage(8, at: 3, reset: 100)).isEmpty, "dedupe")
+    try check(tracker.observe(usage(20, at: 4, reset: 100)).isEmpty, "temporary recovery")
+    try check(tracker.observe(usage(5, at: 5, reset: 100)).isEmpty, "same-window dedupe")
+    try check(tracker.observe(usage(100, at: 101, reset: 200)) == [.reset("5-hour")], "reset")
+    try check(tracker.observe(usage(100, at: 102, reset: 200)).isEmpty, "reset dedupe")
+    try check(tracker.observe(usage(9, at: 103, reset: 200)) == [.low("5-hour")], "new window")
+    try check(tracker.observe(usage(9, at: 103, reset: 200, provider: .gemini)).isEmpty, "separate initial state")
+    tracker.forget(.codex)
+    try check(tracker.observe(usage(9, at: 104, reset: 200)).isEmpty, "disabled provider clears baseline")
+}
+
+func checkStandoutDefaultsAndElapsed() throws {
+    let suite = "worklight-test-" + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let settings = Settings(defaults: defaults)
+    try check(settings.mode == .pills && settings.enabledProviders == Set(UsageProvider.allCases), "menu bar and provider defaults")
+    settings.setProvider(.gemini, enabled: false)
+    try check(!settings.enabledProviders.contains(.gemini) && settings.enabledProviders.contains(.antigravity), "independent Gemini toggle")
+    try check(AlertPreference.allCases.allSatisfy { !defaults.bool(forKey: $0.rawValue) }, "alerts default off")
+    defaults.set(true, forKey: AlertPreference.done.rawValue)
+    AlertPreference.register(in: defaults)
+    try check(defaults.bool(forKey: AlertPreference.done.rawValue), "saved alert preference")
+    try check(elapsed(-2) == "0s" && elapsed(45) == "45s" && elapsed(240) == "4m" &&
+              elapsed(4320) == "1h 12m", "elapsed working time")
 }

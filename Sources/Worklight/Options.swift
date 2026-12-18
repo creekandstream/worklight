@@ -67,8 +67,52 @@ final class Settings: NSObject, NSMenuDelegate {
         defaults.register(defaults: ["timer": true, "usage": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420,
                                      KeepAwakeMode.defaultsKey: KeepAwakeMode.off.rawValue])
+        AlertPreference.register(in: defaults)
+        defaults.register(defaults: [MenuBarMode.defaultsKey: MenuBarMode.pills.rawValue])
         migrateColors()
     }
+    var version: String { updates.version }
+    var mode: MenuBarMode {
+        MenuBarMode(rawValue: defaults.string(forKey: MenuBarMode.defaultsKey) ?? "") ?? .pills
+    }
+    var enabledProviders: Set<UsageProvider> {
+        guard defaults.bool(forKey: "usage") else { return [] }
+        return Set(UsageProvider.allCases.filter { defaults.object(forKey: "provider." + $0.rawValue) as? Bool ?? true })
+    }
+    func providerEnabled(_ provider: UsageProvider) -> Bool {
+        defaults.object(forKey: "provider." + provider.rawValue) as? Bool ?? true
+    }
+    func setProvider(_ provider: UsageProvider, enabled: Bool) {
+        defaults.set(enabled, forKey: "provider." + provider.rawValue)
+        changed?()
+    }
+    func connectionStatus(_ provider: HookProvider) -> String {
+        if connectionErrors.contains(provider) { return "Couldn’t update config" }
+        switch try? connections.status(provider) {
+        case .connected: return "Connected"
+        case .notConnected: return "Not connected"
+        case .notFound: return "Not installed"
+        default: return "Couldn’t read config"
+        }
+    }
+    func toggleConnection(_ provider: HookProvider) {
+        let status = try? connections.status(provider)
+        guard status == .connected || status == .notConnected else { return }
+        let sender = NSMenuItem()
+        sender.representedObject = ConnectionAction(provider: provider, change: status == .connected ? .remove : .install)
+        changeConnection(sender)
+    }
+    var loginEnabled: Bool {
+        SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval
+    }
+    func setLogin(_ enabled: Bool) {
+        guard enabled != loginEnabled else { return }
+        let sender = NSMenuItem()
+        sender.state = enabled ? .off : .on
+        toggleLogin(sender)
+    }
+    func updateVersion() { checkForUpdates() }
+
     var keepAwakeMode: KeepAwakeMode {
         defaults.string(forKey: KeepAwakeMode.defaultsKey).flatMap(KeepAwakeMode.init(rawValue:)) ?? .off
     }

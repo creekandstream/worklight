@@ -146,7 +146,7 @@ final class Monitor {
     }
 }
 
-private func processLiveness(_ owner: Owner) -> ProcessLiveness {
+func processLiveness(_ owner: Owner) -> ProcessLiveness {
     var mib = [CTL_KERN, KERN_PROC, KERN_PROC_PID, owner.pid]
     var info = kinfo_proc()
     var size = MemoryLayout.size(ofValue: info)

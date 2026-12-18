@@ -317,3 +317,22 @@ func writeGlyphSheet(to url: URL) throws {
     }
     try png.write(to: url, options: .atomic)
 }
+
+func renderQuotaBar(_ image: NSImage, remaining: Int) -> NSImage {
+    let size = NSSize(width: image.size.width + 28, height: max(18, image.size.height))
+    return NSImage(size: size, flipped: false) { bounds in
+        image.draw(in: NSRect(x: 0, y: (size.height - image.size.height) / 2,
+                              width: image.size.width, height: image.size.height))
+        let track = NSRect(x: image.size.width + 4, y: (size.height - 6) / 2, width: 24, height: 6)
+        let outline = NSBezierPath(roundedRect: track, xRadius: 3, yRadius: 3)
+        NSColor.gray.withAlphaComponent(0.45).setFill()
+        outline.fill()
+        NSGraphicsContext.saveGraphicsState()
+        outline.addClip()
+        (remaining <= 10 ? NSColor.systemOrange : NSColor.systemGreen).setFill()
+        NSBezierPath(rect: NSRect(x: track.minX, y: track.minY,
+                                  width: track.width * CGFloat(remaining) / 100, height: track.height)).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        return true
+    }
+}

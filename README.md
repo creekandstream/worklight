@@ -27,9 +27,9 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 ## Features
 
 - **Menu bar status.** The light shows your highest-priority session at a glance. Needs you takes priority over Working, Done, and Available.
-- **Session rows.** Each row shows the project, the agent's icon, and its state, with an optional elapsed timer.
-- **Codex usage.** See the most recent remaining allowance and reset time for the 5-hour and weekly windows. Current windows show those values regardless of age, and the header shows how long ago the reading was taken. Expired windows show “Reset since last check.”
-- **Options.** Adjust sounds, notifications, quiet hours, timers, state colors, and how long completed sessions stay visible. Under **Keep Mac awake**, choose **Off** (default), **While agents are working**, or **Always**. The screen can still sleep. In working mode, the Mac stays awake for 60 seconds after the last working session ends.
+- **Active jobs.** The popover shows projects, agent icons, states, and elapsed time while working. Click a job to activate its originating app when available.
+- **Usage.** See the remaining allowance and reset times from Codex, Antigravity, Gemini CLI, Grok, Claude, and Muse Code when available. Enable polling per provider in Settings. Gemini CLI shows its own model quota buckets.
+- **Settings.** Choose the menu-bar display, opt into job and quota notifications, and adjust sounds, quiet hours, timers, state colors, and how long completed sessions stay visible. Under **Keep Mac awake**, choose **Off** (default), **While agents are working**, or **Always**. The screen can still sleep. In working mode, the Mac stays awake for 60 seconds after the last working session ends.
 
 <p align="center">
   <img src="docs/images/menu-options-2x.png" alt="Worklight Options menu: timers, Codex usage, sounds, quiet hours, colors, start at login, and Check for Updates" width="480">
@@ -60,7 +60,7 @@ To run the build and automated checks, run `scripts/proof.sh`. Manual checks are
 
 ## Connect your agents
 
-In Worklight 1.4, open **Options → Connect agents** and click **Codex**, **Claude Code**, **Grok Build**, or **Antigravity** to connect or disconnect its hooks. A checkmark means the hooks are connected. Disabled rows show **Not installed** or **Couldn’t update config** in a tooltip.
+Open **Settings → Providers → Connect agents** to connect or disconnect hooks for Codex, Claude Code, Grok Build, or Antigravity. Each row shows its current connection status.
 
 On launch, Worklight automatically moves hooks from the repository checkout to the helper in `~/Library/Application Support/Worklight/`. The hooks keep working if you move or update the app.
 
@@ -83,7 +83,7 @@ scripts/hooks.sh status codex
 
 Worklight reads local agent lifecycle events, project folder names (basenames only), and usage counters. It checks which apps are running to show availability. Optional hooks keep a limited history of event receipts on your Mac. Receipts never include prompts, replies, tool arguments, or credentials.
 
-Worklight detects activity on your Mac and sends no telemetry. Choosing **Options → Check for Updates** makes one request to GitHub’s releases API.
+Worklight detects activity on your Mac and sends no telemetry. Choosing **Settings → General → Check for Updates** makes one request to GitHub’s releases API. Enabled usage providers query their existing usage interfaces. Gemini CLI uses its cached OAuth access token for read-only Code Assist quota requests, without refreshing credentials or opening a sign-in window.
 
 ## FAQ
 
@@ -97,13 +97,13 @@ Worklight reads Codex CLI and Grok Build task events directly and uses documente
 
 **How do I start Worklight at login?**
 
-Choose **Options → Start at login**. If macOS asks for approval, allow Worklight in **System Settings → General → Login Items** (called **Login Items & Extensions** on newer macOS versions). Choose **Start at login** again to remove the current registration.
+Choose **Settings → General → Start at Login**. If macOS asks for approval, allow Worklight in **System Settings → General → Login Items** (called **Login Items & Extensions** on newer macOS versions). Choose **Start at login** again to remove the current registration.
 
 Worklight registers only when you turn the option on. An ad-hoc rebuild can have a new signing identity even at the same path. For local rebuilds, turn the option off in the old build before replacing it. If an older Worklight entry remains in Login Items, remove it before turning the option on again. Signing releases consistently with Developer ID gives macOS a stable identity across updates.
 
 **Where does Codex usage come from?**
 
-Worklight reads the latest usable rate-limit record from your local Codex rollouts. Current windows show the last observed allowance and reset time regardless of the reading’s age. The header shows how long ago the reading was taken. Expired windows show “Reset since last check.” A window missing from the snapshot shows “Not started,” and a read problem shows “—” with the reason in the tooltip.
+Worklight reads the latest usable rate-limit record from your local Codex rollouts. Current windows show the last observed allowance and reset time regardless of the reading’s age. Expired windows show “Reset since last check.” A window missing from the snapshot shows “Not started.” Unavailable providers are omitted from the popover.
 
 ## License
 

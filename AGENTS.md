@@ -6,7 +6,7 @@ Run `scripts/proof.sh` before pushing. CI runs the same command plus `swift test
 | --- | --- |
 | Every check function in `Tests/WorklightCoreTests` is listed in `allChecks` (`Registry.swift`) | `scripts/check-registry.py`, run by `proof.sh` |
 | `swift test` and the Command Line Tools runner both run `allChecks` | `WorklightTests.swift`, `proof.sh` `clt_tests` |
-| The only network request is the GitHub release check in `UpdateCheck.swift` | `proof.sh` `network` |
+| Direct network requests are limited to the GitHub release check in `UpdateCheck.swift` and read-only Gemini quota discovery in `GeminiQuota.swift` | `proof.sh` `network` |
 | Audio is playback only, with no microphone or capture APIs | `proof.sh` `playback_only` |
 | No `contentTintColor` on the status button, and no `--export-mark` flag | `proof.sh` `no_status_button_tint`, `no_mark_export` |
 | No personal machine details in tracked files, and no retired product wording | `proof.sh` `no_machine_details`, `hygiene`, `readme_tagline` |

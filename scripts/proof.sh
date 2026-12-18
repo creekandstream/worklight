@@ -67,7 +67,7 @@ print('1 needs you | first: codex resume first | second: working | 1 alert | 6 a
 PY
 }
 network() {
-    # Allow only the specific update request lines, in their original source file.
+    # Allow only the release check and the read-only Gemini CLI quota requests.
     local pattern='URLSes''sion|NSURLCon''nection|NWCon''nection|CFNet''work|\bcu''rl\b|\bwg''et\b|https?''://'
     local result matches update='Sources/Worklight/UpdateCheck.swift:'
     matches=$(/usr/bin/grep -ERH "$pattern" --exclude='.env' --exclude='*.pem' --exclude='*.key' \
@@ -79,6 +79,12 @@ network() {
         -e "${update}"'        let url = URL(string: "https:''//api.github.com/repos/creekandstream/worklight/releases/latest")!' \
         -e "${update}"'        let configuration = URLSes''sionConfiguration.ephemeral' \
         -e "${update}"'        let session = URLSes''sion(configuration: configuration, delegate: self, delegateQueue: nil)' \
+        -e 'Sources/Worklight/GeminiQuota.swift:final class GeminiQuota: NSObject, URLSes''sionTaskDelegate {' \
+        -e 'Sources/Worklight/GeminiQuota.swift:        let configuration = URLSes''sionConfiguration.ephemeral' \
+        -e 'Sources/Worklight/GeminiQuota.swift:        let session = URLSes''sion(configuration: configuration, delegate: self, delegateQueue: nil)' \
+        -e 'Sources/Worklight/GeminiQuota.swift:    private func request(_ method: String, body: [String: Any], token: String, session: URLSes''sion) -> Data? {' \
+        -e 'Sources/Worklight/GeminiQuota.swift:        let endpoint = URL(string: "https:''//cloudcode-pa.googleapis.com/v1internal:" + method)!' \
+        -e 'Sources/Worklight/GeminiQuota.swift:    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' \
         -e "${update}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' <<< "$matches"
     result=$?
     [[ $result == 1 || -z $matches ]]
@@ -226,7 +232,7 @@ no_mark_export() {
     [[ $result == 1 ]]
 }
 check 'removed mark export flag' no_mark_export
-check 'offline source scan with the on-demand release request allowed' network
+check 'network source scan for release check and Gemini quota API' network
 no_status_button_tint() {
     local result
     /usr/bin/grep -Frl 'contentTintColor' Sources/
@@ -293,6 +299,6 @@ fi
 echo "Unverified live: Codex desktop, Claude Code, Claude Mac app, ChatGPT Mac app (dot), Antigravity CLI. Grok Build approval timing awaits the live checklist."
 echo 'App: out/Worklight.app'
 echo 'open out/Worklight.app'
-echo 'Hook setup: Worklight → Options → Connect agents'
+echo 'Hook setup: Worklight → Settings → Providers → Connect agents'
 echo "Proof: $passed PASS, $skipped SKIP, $failed FAIL"
 [[ $failed == 0 ]]
