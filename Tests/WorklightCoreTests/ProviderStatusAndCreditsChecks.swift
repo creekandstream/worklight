@@ -167,14 +167,16 @@ func checkResetCreditsAndRelativeCountdowns() throws {
     try check(LimitResetCredits(available: -1) == nil, "negative reset credits returns nil")
 
     // Codex RPC payload with resetCredits object + expiry
+    let primaryResetAt: Double = testNow + 3600
+    let creditExpiresAt: Double = testNow + 4 * 3600 + 12 * 60 + 5
     let codexWithCredits = """
     {
       "id": 2,
       "result": {
         "rateLimits": {
           "limitId": "codex",
-          "primary": { "usedPercent": 20, "windowDurationMins": 300, "resetsAt": \(testNow + 3600) },
-          "resetCredits": { "available": 1, "expiresAt": \(testNow + 4 * 3600 + 12 * 60 + 5) }
+          "primary": { "usedPercent": 20, "windowDurationMins": 300, "resetsAt": \(primaryResetAt) },
+          "resetCredits": { "available": 1, "expiresAt": \(creditExpiresAt) }
         }
       }
     }
@@ -193,7 +195,7 @@ func checkResetCreditsAndRelativeCountdowns() throws {
       "result": {
         "rateLimits": {
           "limitId": "codex",
-          "primary": { "usedPercent": 10, "windowDurationMins": 300, "resetsAt": \(testNow + 3600) },
+          "primary": { "usedPercent": 10, "windowDurationMins": 300, "resetsAt": \(primaryResetAt) },
           "limitResetCredits": 2
         }
       }
@@ -209,7 +211,7 @@ func checkResetCreditsAndRelativeCountdowns() throws {
       "result": {
         "rateLimits": {
           "limitId": "codex",
-          "primary": { "usedPercent": 10, "windowDurationMins": 300, "resetsAt": \(testNow + 3600) },
+          "primary": { "usedPercent": 10, "windowDurationMins": 300, "resetsAt": \(primaryResetAt) },
           "resetCredits": { "available": 0 }
         }
       }
@@ -221,6 +223,9 @@ func checkResetCreditsAndRelativeCountdowns() throws {
     try check(codexZero.resetCredits == nil, "zero reset credits hidden cleanly")
 
     // Real Codex app-server payload shape: result.rateLimitResetCredits with availableCount + credits[]
+    let secondaryResetAt: Double = testNow + 86400
+    let creditGrantedAt: Double = testNow - 3600
+    let realCreditExpiresAt: Double = testNow + 7 * 86400 + 21 * 3600 + 30
     let codexRealResetCredits = """
     {
       "id": 2,
@@ -228,8 +233,8 @@ func checkResetCreditsAndRelativeCountdowns() throws {
         "ordinaryUsageAllowed": true,
         "rateLimits": {
           "limitId": "codex",
-          "primary": { "usedPercent": 12, "windowDurationMins": 300, "resetsAt": \(testNow + 3600) },
-          "secondary": { "usedPercent": 76, "windowDurationMins": 10080, "resetsAt": \(testNow + 86400) },
+          "primary": { "usedPercent": 12, "windowDurationMins": 300, "resetsAt": \(primaryResetAt) },
+          "secondary": { "usedPercent": 76, "windowDurationMins": 10080, "resetsAt": \(secondaryResetAt) },
           "planType": "plus"
         },
         "rateLimitResetCredits": {
@@ -239,8 +244,8 @@ func checkResetCreditsAndRelativeCountdowns() throws {
               "id": "RateLimitResetCredit_fixture",
               "resetType": "codexRateLimits",
               "status": "available",
-              "grantedAt": \(testNow - 3600),
-              "expiresAt": \(testNow + 7 * 86400 + 21 * 3600 + 30),
+              "grantedAt": \(creditGrantedAt),
+              "expiresAt": \(realCreditExpiresAt),
               "title": "Full reset (Weekly + 5 hr)"
             }
           ]
