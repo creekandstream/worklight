@@ -48,8 +48,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var appliedStatus: StatusButtonValues?
     private let debugStatus = ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1"
     private let demo: Bool
-    init(demo: Bool) {
+    private let demoFixture: Bool
+    init(demo: Bool, demoFixture: Bool = false) {
         self.demo = demo
+        self.demoFixture = demoFixture
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -142,20 +144,30 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func refresh(updateMenu: Bool = false, updatePower: Bool = false) {
         monitor.model.options = settings.model
-        let now = Date().timeIntervalSince1970
-        let display = monitor.model.display(at: now, doneSeenAt: doneSeenAt)
+        let fixture = demoFixture ? makeDemoFixture() : nil
+        let now = fixture?.now ?? Date().timeIntervalSince1970
+        let display = fixture?.display ?? monitor.model.display(at: now, doneSeenAt: doneSeenAt)
         if updatePower { updateKeepAwake(rows: display.rows) }
         guard let button = status?.button else { return }
         if updateMenu {
-            let visibleRows = deduplicateDoneRows(display.rows)
-            popoverState.rows = visibleRows
-            popoverState.clickableRowIdentities = Set(visibleRows.compactMap { row in
-                resolveClickTarget(for: row, allowProcessScan: false) != nil ? key(row) : nil
-            })
-            popoverState.usage = resolvedUsageReadings()
-            popoverState.incidents = settings.providerStatusEnabled ? providerIncidents : [:]
-            popoverState.now = now
-            popoverState.keepAwakeMode = settings.keepAwakeMode
+            if let fixture = fixture {
+                popoverState.rows = fixture.rows
+                popoverState.clickableRowIdentities = fixture.clickableRowIdentities
+                popoverState.usage = fixture.usage
+                popoverState.incidents = [:]
+                popoverState.now = fixture.now
+                popoverState.keepAwakeMode = fixture.keepAwakeMode
+            } else {
+                let visibleRows = deduplicateDoneRows(display.rows)
+                popoverState.rows = visibleRows
+                popoverState.clickableRowIdentities = Set(visibleRows.compactMap { row in
+                    resolveClickTarget(for: row, allowProcessScan: false) != nil ? key(row) : nil
+                })
+                popoverState.usage = resolvedUsageReadings()
+                popoverState.incidents = settings.providerStatusEnabled ? providerIncidents : [:]
+                popoverState.now = now
+                popoverState.keepAwakeMode = settings.keepAwakeMode
+            }
         }
         let moving = display.pills.first?.state == .working && settings.defaults.bool(forKey: "animation")
         if moving && animation == nil {

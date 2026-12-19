@@ -52,6 +52,7 @@ final class Settings: NSObject, NSMenuDelegate {
     private var editingColor: State?
     private let updates = UpdateCheck()
     private let connections: AgentConnections
+    private let launchAgent: LoginLaunchAgent
     private var connectionErrors: Set<HookProvider> = []
 
     private struct ConnectionAction {
@@ -59,10 +60,12 @@ final class Settings: NSObject, NSMenuDelegate {
         let change: HookChange
     }
     init(defaults: UserDefaults = .standard, soundPlayer: @escaping (String) -> Void = SystemSoundPlayer().play,
-         connections: AgentConnections = AgentConnections()) {
+         connections: AgentConnections = AgentConnections(),
+         launchAgent: LoginLaunchAgent = LoginLaunchAgent()) {
         self.defaults = defaults
         self.soundPlayer = soundPlayer
         self.connections = connections
+        self.launchAgent = launchAgent
         super.init()
         defaults.register(defaults: ["timer": true, "usage": true, "providerStatus": true, "animation": true, "highContrast": false, "needsSound": "Glass",
                                      "doneSound": "Funk", "recent": 10, "start": 1320, "end": 420,
@@ -106,7 +109,7 @@ final class Settings: NSObject, NSMenuDelegate {
         changeConnection(sender)
     }
     var loginEnabled: Bool {
-        SMAppService.mainApp.status == .enabled || SMAppService.mainApp.status == .requiresApproval
+        effectiveLoginStatus().isRegistered
     }
     func setLogin(_ enabled: Bool) {
         guard enabled != loginEnabled else { return }
@@ -208,12 +211,12 @@ final class Settings: NSObject, NSMenuDelegate {
         agents.autoenablesItems = false
         m.addItem(withTitle: agents.title, action: nil, keyEquivalent: "").submenu = agents
         let login = item("Start at login", #selector(toggleLogin(_:)))
-        switch SMAppService.mainApp.status {
+        switch effectiveLoginStatus() {
         case .enabled: login.state = .on
         case .requiresApproval:
             login.state = .mixed
             login.toolTip = "Allow Worklight in System Settings → General → Login Items"
-        default: login.state = .off
+        case .inactive: login.state = .off
         }
         m.addItem(login)
         if !supportURL.isEmpty { m.addItem(item("Support Worklight", #selector(support))) }
@@ -311,9 +314,14 @@ final class Settings: NSObject, NSMenuDelegate {
         }
     }
 
+    private func effectiveLoginStatus(_ service: SMAppService = .mainApp) -> LoginItemStatus {
+        effectiveLoginItemStatus(serviceStatus: loginItemStatus(service),
+                                 launchAgentInstalled: launchAgent.isInstalled)
+    }
+
     private func reconcileLogin(savedChoice: Bool?, userInitiated: Bool = false) throws {
         let service = SMAppService.mainApp
-        let status = loginItemStatus(service)
+        let status = effectiveLoginStatus(service)
         switch reconcileLoginItem(savedChoice: savedChoice, status: status, userInitiated: userInitiated) {
         case .migrate(let enabled):
             defaults.set(enabled, forKey: Self.loginKey)
@@ -321,11 +329,17 @@ final class Settings: NSObject, NSMenuDelegate {
             if defaults.bool(forKey: Self.loginKey) {
                 try unregisterLoginItem(service)
             }
-            guard !loginItemStatus(service).isRegistered else { return }
+            guard !effectiveLoginStatus(service).isRegistered else { return }
             do {
                 try service.register()
             } catch {
-                guard loginItemStatus(service).isRegistered else { throw error }
+                if loginItemStatus(service).isRegistered { return }
+                let bundlePath = Bundle.main.bundlePath
+                if shouldFallbackToLaunchAgent(bundlePath: bundlePath, error: error) {
+                    try launchAgent.install(bundlePath: bundlePath)
+                } else {
+                    throw error
+                }
             }
         case .unregister:
             try unregisterLoginItem(service)
@@ -335,12 +349,15 @@ final class Settings: NSObject, NSMenuDelegate {
     }
 
     private func unregisterLoginItem(_ service: SMAppService) throws {
-        do {
-            try service.unregister()
-        } catch let error as NSError {
-            // The error domain constant is only available on newer SDKs.
-            guard error.domain == "SMAppServiceErrorDomain", error.code == kSMErrorJobNotFound else { throw error }
+        if loginItemStatus(service).isRegistered {
+            do {
+                try service.unregister()
+            } catch let error as NSError {
+                // The error domain constant is only available on newer SDKs.
+                guard error.domain == "SMAppServiceErrorDomain", error.code == kSMErrorJobNotFound else { throw error }
+            }
         }
+        try launchAgent.remove()
     }
 
     @objc private func toggleLogin(_ sender: NSMenuItem) {
@@ -348,12 +365,12 @@ final class Settings: NSObject, NSMenuDelegate {
         do {
             try reconcileLogin(savedChoice: enabled, userInitiated: true)
             defaults.set(enabled, forKey: Self.loginKey)
-            if enabled && SMAppService.mainApp.status == .requiresApproval {
+            if enabled && effectiveLoginStatus(SMAppService.mainApp) == .requiresApproval {
                 SMAppService.openSystemSettingsLoginItems()
             }
         } catch {
             let guidance = loginItemErrorGuidance(bundlePath: Bundle.main.bundlePath,
-                                                  status: loginItemStatus(SMAppService.mainApp),
+                                                  status: effectiveLoginStatus(SMAppService.mainApp),
                                                   errorDescription: error.localizedDescription)
             let alert = NSAlert()
             alert.alertStyle = .warning

@@ -1,4 +1,6 @@
-public enum LoginItemStatus {
+import Foundation
+
+public enum LoginItemStatus: Equatable {
     case enabled, requiresApproval, inactive
 
     public var isRegistered: Bool { self != .inactive }
@@ -20,8 +22,92 @@ public struct LoginItemErrorGuidance: Equatable {
     }
 }
 
+public func isBundleInApplications(_ bundlePath: String,
+                                   homeDirectory: String = NSHomeDirectory()) -> Bool {
+    let standardized = URL(fileURLWithPath: bundlePath).standardizedFileURL.path
+    if standardized.hasPrefix("/Applications/") {
+        return true
+    }
+    let userApps = URL(fileURLWithPath: homeDirectory).standardizedFileURL
+        .appendingPathComponent("Applications", isDirectory: true).path
+    let userAppsPrefix = userApps.hasSuffix("/") ? userApps : userApps + "/"
+    return standardized.hasPrefix(userAppsPrefix)
+}
+
+public func shouldFallbackToLaunchAgent(bundlePath: String, error: Error,
+                                        homeDirectory: String = NSHomeDirectory()) -> Bool {
+    guard isBundleInApplications(bundlePath, homeDirectory: homeDirectory) else { return false }
+    let nsError = error as NSError
+    if nsError.code == Int(EPERM) { return true }
+    return error.localizedDescription.localizedCaseInsensitiveContains("operation not permitted")
+}
+
+public func effectiveLoginItemStatus(serviceStatus: LoginItemStatus,
+                                     launchAgentInstalled: Bool) -> LoginItemStatus {
+    if serviceStatus == .enabled || launchAgentInstalled {
+        return .enabled
+    }
+    return serviceStatus
+}
+
+public struct LoginLaunchAgent {
+    public static let label = "com.creekandstream.worklight"
+    public static let plistFilename = "\(label).plist"
+
+    public let directory: URL
+
+    public init(homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.directory = homeDirectory
+            .appendingPathComponent("Library", isDirectory: true)
+            .appendingPathComponent("LaunchAgents", isDirectory: true)
+    }
+
+    public init(launchAgentsDirectory: URL) {
+        self.directory = launchAgentsDirectory
+    }
+
+    public var plistURL: URL {
+        directory.appendingPathComponent(Self.plistFilename, isDirectory: false)
+    }
+
+    public var isInstalled: Bool {
+        FileManager.default.fileExists(atPath: plistURL.path)
+    }
+
+    public static func plistDictionary(bundlePath: String) -> [String: Any] {
+        let executable = URL(fileURLWithPath: bundlePath).standardizedFileURL
+            .appendingPathComponent("Contents/MacOS/Worklight", isDirectory: false).path
+        return [
+            "Label": label,
+            "ProgramArguments": [executable],
+            "RunAtLoad": true,
+            "KeepAlive": false,
+        ]
+    }
+
+    public static func plistData(bundlePath: String) throws -> Data {
+        try PropertyListSerialization.data(
+            fromPropertyList: plistDictionary(bundlePath: bundlePath),
+            format: .xml,
+            options: 0
+        )
+    }
+
+    public func install(bundlePath: String) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let data = try Self.plistData(bundlePath: bundlePath)
+        try data.write(to: plistURL, options: .atomic)
+    }
+
+    public func remove() throws {
+        guard FileManager.default.fileExists(atPath: plistURL.path) else { return }
+        try FileManager.default.removeItem(at: plistURL)
+    }
+}
+
 public func loginItemErrorGuidance(bundlePath: String, status: LoginItemStatus,
-                                   errorDescription: String) -> LoginItemErrorGuidance {
+                                   errorDescription: String,
+                                   homeDirectory: String = NSHomeDirectory()) -> LoginItemErrorGuidance {
     if status == .requiresApproval {
         return LoginItemErrorGuidance(
             title: "Approval required for Start at login",
@@ -29,9 +115,7 @@ public func loginItemErrorGuidance(bundlePath: String, status: LoginItemStatus,
             showOpenLoginItems: true
         )
     }
-    let inApplications = bundlePath.hasPrefix("/Applications/")
-        || (bundlePath.hasPrefix("/Users/") && bundlePath.contains("/Applications/"))
-    if !inApplications {
+    if !isBundleInApplications(bundlePath, homeDirectory: homeDirectory) {
         return LoginItemErrorGuidance(
             title: "Move Worklight to Applications",
             message: "macOS only allows Start at login for apps installed in Applications. Move Worklight.app to /Applications and open it from there, then try again.",

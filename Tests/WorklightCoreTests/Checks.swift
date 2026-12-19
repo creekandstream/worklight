@@ -300,6 +300,67 @@ struct Checks {
                                              errorDescription: "Operation not permitted")
         try check(blocked.showOpenLoginItems && blocked.message.contains("Operation not permitted"),
                   "blocked in Applications includes reason and Open Login Items")
+
+        let fixtureHome = "/tmp/worklight-fixture-home"
+        try check(isBundleInApplications("/Applications/Worklight.app", homeDirectory: fixtureHome),
+                  "system Applications bundle is allowed")
+        try check(isBundleInApplications(fixtureHome + "/Applications/Worklight.app", homeDirectory: fixtureHome),
+                  "user Applications bundle is allowed")
+        try check(!isBundleInApplications("/tmp/out/Worklight.app", homeDirectory: fixtureHome),
+                  "bundle outside Applications is rejected")
+
+        let eperm = NSError(domain: "SMAppServiceErrorDomain", code: Int(EPERM),
+                            userInfo: [NSLocalizedDescriptionKey: "Operation not permitted"])
+        let otherError = NSError(domain: "SMAppServiceErrorDomain", code: 99,
+                                 userInfo: [NSLocalizedDescriptionKey: "Service unavailable"])
+        try check(shouldFallbackToLaunchAgent(bundlePath: "/Applications/Worklight.app",
+                                              error: eperm, homeDirectory: fixtureHome),
+                  "EPERM in /Applications triggers LaunchAgent fallback")
+        try check(shouldFallbackToLaunchAgent(bundlePath: fixtureHome + "/Applications/Worklight.app",
+                                              error: eperm, homeDirectory: fixtureHome),
+                  "EPERM in user Applications triggers LaunchAgent fallback")
+        try check(!shouldFallbackToLaunchAgent(bundlePath: "/tmp/out/Worklight.app",
+                                               error: eperm, homeDirectory: fixtureHome),
+                  "EPERM outside Applications does not trigger LaunchAgent fallback")
+        try check(!shouldFallbackToLaunchAgent(bundlePath: "/Applications/Worklight.app",
+                                               error: otherError, homeDirectory: fixtureHome),
+                  "unrelated error does not trigger LaunchAgent fallback")
+
+        try check(effectiveLoginItemStatus(serviceStatus: .inactive, launchAgentInstalled: true) == .enabled,
+                  "installed LaunchAgent marks login enabled when SMAppService is inactive")
+        try check(effectiveLoginItemStatus(serviceStatus: .requiresApproval, launchAgentInstalled: true) == .enabled,
+                  "installed LaunchAgent marks login enabled")
+        try check(effectiveLoginItemStatus(serviceStatus: .requiresApproval, launchAgentInstalled: false) == .requiresApproval,
+                  "requiresApproval preserved without LaunchAgent")
+        try check(effectiveLoginItemStatus(serviceStatus: .inactive, launchAgentInstalled: false) == .inactive,
+                  "inactive when neither SMAppService nor LaunchAgent is active")
+
+        let tempHome = FileManager.default.temporaryDirectory.appendingPathComponent("worklight-login-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tempHome) }
+        let launchAgent = LoginLaunchAgent(homeDirectory: tempHome)
+        try check(!launchAgent.isInstalled, "LaunchAgent is absent initially")
+        try launchAgent.install(bundlePath: "/Applications/Worklight.app")
+        try check(launchAgent.isInstalled, "LaunchAgent plist exists after install")
+        try check(launchAgent.plistURL.lastPathComponent == "com.creekandstream.worklight.plist",
+                  "LaunchAgent uses expected plist filename")
+        let plistRaw = try Data(contentsOf: launchAgent.plistURL)
+        let parsed = try PropertyListSerialization.propertyList(from: plistRaw, format: nil) as? [String: Any]
+        try check(parsed?["Label"] as? String == "com.creekandstream.worklight", "plist Label matches")
+        try check(parsed?["ProgramArguments"] as? [String] == ["/Applications/Worklight.app/Contents/MacOS/Worklight"],
+                  "plist ProgramArguments targets bundled executable")
+        try check(parsed?["RunAtLoad"] as? Bool == true, "plist RunAtLoad is true")
+        try check(parsed?["KeepAlive"] as? Bool == false, "plist KeepAlive is false")
+
+        let activeStatus = effectiveLoginItemStatus(serviceStatus: .inactive, launchAgentInstalled: launchAgent.isInstalled)
+        try check(reconcileLoginItem(savedChoice: true, status: activeStatus) == .none,
+                  "reconcile keeps enabled LaunchAgent")
+        try check(reconcileLoginItem(savedChoice: false, status: activeStatus, userInitiated: true) == .unregister,
+                  "turning off triggers unregister when LaunchAgent is installed")
+
+        try launchAgent.remove()
+        try check(!launchAgent.isInstalled, "LaunchAgent plist removed cleanly")
+        try launchAgent.remove()
+        try check(!launchAgent.isInstalled, "repeated LaunchAgent remove is a no-op")
     }
 
     static func adapters() throws {

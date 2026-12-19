@@ -42,6 +42,7 @@ struct WorklightPopover: View {
     let openSettings: () -> Void
     let openStatusPage: (URL) -> Void
     let quit: () -> Void
+    var maxScrollHeight: CGFloat = 620
 
     private var contentHeight: CGFloat {
         let jobs = state.rows.isEmpty ? 49 : state.rows.reduce(0) { sum, row in
@@ -54,7 +55,7 @@ struct WorklightPopover: View {
             let creditsHeight = reading.resetCredits != nil ? 20 : 0
             return total + 34 + rowsHeight + creditsHeight
         }
-        return min(620, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
+        return min(maxScrollHeight, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
     }
 
     private var keepAwakeBadge: String {
@@ -284,6 +285,7 @@ struct WorklightPopover: View {
                 .help("Settings")
                 .accessibilityLabel("Settings")
                 Button("Quit", action: quit)
+                    .foregroundColor(.primary)
             }.buttonStyle(.borderless).padding(12)
         }.frame(width: 340)
     }

@@ -32,6 +32,13 @@ if args.first == "--observe-hook" {
         fputs("Worklight menu sheet: \(error.localizedDescription)\n", stderr)
         exit(2)
     }
+} else if args.first == "--demo-screenshots", args.count == 2 {
+    do {
+        try writeDemoScreenshots(in: URL(fileURLWithPath: args[1], isDirectory: true))
+    } catch {
+        fputs("Worklight demo screenshots: \(error.localizedDescription)\n", stderr)
+        exit(2)
+    }
 } else if args == ["--headless-idle"] {
     let monitor = Monitor(home: FileManager.default.temporaryDirectory, demo: true)
     if ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1" {
@@ -55,11 +62,11 @@ if args.first == "--observe-hook" {
     }
     monitor.start()
     withExtendedLifetime(monitor) { dispatchMain() }
-} else if args.isEmpty || args == ["--demo-idle"] {
+} else if args.isEmpty || args == ["--demo-idle"] || args == ["--demo"] {
     let app = NSApplication.shared
-    let delegate = MenuApp(demo: !args.isEmpty)
+    let delegate = MenuApp(demo: !args.isEmpty, demoFixture: args == ["--demo"])
     app.delegate = delegate; app.setActivationPolicy(.accessory)
     withExtendedLifetime(delegate) { app.run() }
 } else {
-    fputs("Usage: Worklight [--demo-idle | --headless-idle | --simulate scenario.json | --glyph-sheet output.png | --menu-sheet directory]\n", stderr); exit(2)
+    fputs("Usage: Worklight [--demo | --demo-idle | --demo-screenshots directory | --headless-idle | --simulate scenario.json | --glyph-sheet output.png | --menu-sheet directory]\n", stderr); exit(2)
 }
