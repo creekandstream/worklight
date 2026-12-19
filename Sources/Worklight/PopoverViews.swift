@@ -40,6 +40,7 @@ struct WorklightPopover: View {
     let toggleKeepAwake: () -> Void
     let refresh: () -> Void
     let openSettings: () -> Void
+    let openStatusPage: (URL) -> Void
     let quit: () -> Void
 
     private var contentHeight: CGFloat {
@@ -167,7 +168,7 @@ struct WorklightPopover: View {
                                         let badgeColor: Color = incident.severity.isSevere ? .red : .orange
                                         Button {
                                             if let url = URL(string: incident.statusPageURL) {
-                                                NSWorkspace.shared.open(url)
+                                                openStatusPage(url)
                                             }
                                         } label: {
                                             HStack(spacing: 4) {
@@ -244,7 +245,7 @@ struct WorklightPopover: View {
                         }
                     }
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            }.scrollIndicators(.hidden).frame(height: contentHeight)
+            }.scrollIndicators(.hidden).frame(idealHeight: contentHeight, maxHeight: contentHeight)
             Divider()
             Button(action: toggleKeepAwake) {
                 HStack(spacing: 8) {

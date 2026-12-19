@@ -5,10 +5,26 @@ import LibProc
 import UserNotifications
 import WorklightCore
 
-final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
+private final class MenuPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var status: NSStatusItem?
-    private let popover = NSPopover()
     private let popoverState = PopoverState()
+    private let panel = MenuPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 200),
+                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private lazy var panelContent = NSHostingController(rootView: WorklightPopover(
+        state: popoverState, settings: settings,
+        icon: { [weak self] agent in self?.glyph(for: GlyphKey(agent: agent)) ?? NSImage() },
+        focus: { [weak self] row in self?.closePanel(); self?.activate(row) },
+        toggleKeepAwake: { [weak self] in self?.toggleKeepAwake() },
+        refresh: { [weak self] in self?.refreshRequested() },
+        openSettings: { [weak self] in self?.showSettings() },
+        openStatusPage: { [weak self] url in self?.closePanel(); NSWorkspace.shared.open(url) },
+        quit: { NSApp.terminate(nil) }))
+    private var isPanelOpen = false
+    private var statusMouseUp: NSEvent.EventType?
     private var settingsWindow: NSWindow?
     private lazy var settings = Settings()
     private lazy var monitor = Monitor(home: FileManager.default.homeDirectoryForCurrentUser, demo: demo)
@@ -42,20 +58,16 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             self?.refresh()
         }
         logStatus("created status item")
-        popover.behavior = .applicationDefined
-        popover.animates = false
-        popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: WorklightPopover(
-            state: popoverState, settings: settings,
-            icon: { [weak self] agent in self?.glyph(for: GlyphKey(agent: agent)) ?? NSImage() },
-            focus: { [weak self] row in self?.activate(row); self?.closePopover() },
-            toggleKeepAwake: { [weak self] in self?.toggleKeepAwake() },
-            refresh: { [weak self] in self?.refreshRequested() },
-            openSettings: { [weak self] in self?.showSettings() },
-            quit: { NSApp.terminate(nil) }))
-        status?.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        configurePanel()
         status?.button?.target = self
-        status?.button?.action = #selector(togglePopover)
+        status?.button?.action = #selector(togglePanel)
+        // Consume status-button mouse presses before NSButtonCell begins tracking.
+        localEventMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .keyDown]
+        ) { [weak self] event in
+            guard let self = self else { return event }
+            return self.handleLocalEvent(event)
+        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(appDidResignActive),
             name: NSApplication.didResignActiveNotification, object: nil
@@ -77,7 +89,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             for alert in alerts where rows.contains(where: { $0.id == alert.id && $0.agent == alert.agent && $0.state == alert.state }) {
                 self.deliver(alert)
             }
-            self.refresh(updateMenu: self.menuTimer != nil, updatePower: true)
+            self.refresh(updateMenu: true, updatePower: true)
         }
         if !demo {
             usagePoller.onUpdate = { [weak self] snapshots in
@@ -86,7 +98,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
                 for (provider, snapshot) in snapshots where self.enabledProviders.contains(provider) {
                     for alert in self.quotaAlerts.observe(snapshot) { self.deliverQuota(alert, provider: provider) }
                 }
-                self.refresh(updateMenu: self.popover.isShown)
+                self.refresh(updateMenu: true)
             }
             enabledProviders = settings.enabledProviders
             usagePoller.setEnabled(enabledProviders)
@@ -94,15 +106,19 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             statusPoller.onUpdate = { [weak self] incidents in
                 guard let self = self else { return }
                 self.providerIncidents = incidents
-                if self.popover.isShown { self.refresh(updateMenu: true) }
+                self.refresh(updateMenu: true)
             }
             statusPoller.setEnabled(settings.providerStatusEnabled)
         }
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke), name: NSWorkspace.didWakeNotification, object: nil)
-        refresh(updatePower: true); monitor.start()
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(applicationActivated(_:)),
+                                                          name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        refresh(updateMenu: true, updatePower: true)
+        monitor.start()
     }
     func applicationWillTerminate(_ notification: Notification) {
-        stopPopoverEventMonitors()
+        closePanel()
+        if let localEventMonitor = localEventMonitor { NSEvent.removeMonitor(localEventMonitor) }
         keepAwake.update(mode: .off, working: false, now: ProcessInfo.processInfo.systemUptime, quit: true)
     }
     @objc private func woke() {
@@ -173,6 +189,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         }
         appliedStatus = values
         appliedQuota = quota
+        if updateMenu { positionPanel() }
     }
     private func settingsChanged() {
         let providers = settings.enabledProviders
@@ -186,7 +203,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
             usagePoller.setEnabled(providers)
             statusPoller.setEnabled(settings.providerStatusEnabled)
         }
-        refresh(updateMenu: popover.isShown, updatePower: true)
+        refresh(updateMenu: true, updatePower: true)
     }
 
     private func toggleKeepAwake() {
@@ -200,23 +217,69 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
                          now: ProcessInfo.processInfo.systemUptime)
     }
 
-    @objc private func togglePopover() {
-        if popover.isShown {
-            closePopover()
+    private func configurePanel() {
+        panel.isReleasedWhenClosed = false
+        panel.level = .popUpMenu
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.animationBehavior = .none
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+
+        let material = NSVisualEffectView(frame: panel.contentRect(forFrameRect: panel.frame))
+        material.material = .menu
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.wantsLayer = true
+        material.layer?.cornerRadius = 12
+        material.layer?.cornerCurve = .continuous
+        material.layer?.masksToBounds = true
+        material.layer?.borderWidth = 0.5
+        material.layer?.borderColor = NSColor.separatorColor.cgColor
+        let container = NSViewController()
+        container.view = material
+        container.addChild(panelContent)
+        panel.contentViewController = container
+        panelContent.sizingOptions = []
+        let hosting = panelContent.view
+        hosting.frame = material.bounds
+        hosting.autoresizingMask = [.width, .height]
+        material.addSubview(hosting)
+        hosting.layoutSubtreeIfNeeded()
+    }
+
+    private func positionPanel() {
+        guard let button = status?.button, let window = button.window, let screen = window.screen else { return }
+        let anchor = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let visible = screen.visibleFrame
+        let top = min(anchor.minY - 2, visible.maxY)
+        let availableHeight = max(1, top - visible.minY)
+        let size = panelContent.sizeThatFits(in: NSSize(width: 340, height: availableHeight))
+        let height = min(ceil(size.height), availableHeight)
+        let x = max(visible.minX, min(anchor.midX - size.width / 2, visible.maxX - size.width))
+        let frame = NSRect(x: x, y: top - height, width: size.width, height: height)
+        if panel.frame != frame { panel.setFrame(frame, display: panel.isVisible, animate: false) }
+        panelContent.view.layoutSubtreeIfNeeded()
+    }
+
+    @objc private func togglePanel() {
+        if isPanelOpen {
+            closePanel()
             return
         }
-        guard let button = status?.button else { return }
+        guard let button = status?.button, button.window?.screen != nil else { return }
+        isPanelOpen = true
+        button.highlight(true)
+        button.displayIfNeeded()
         let now = Date().timeIntervalSince1970
         monitor.checkOwners(at: now)
         doneSeenAt = now
         refresh(updateMenu: true, updatePower: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        button.highlight(true)
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.popover.isShown else { return }
-            self.status?.button?.highlight(true)
+        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            self?.closePanel()
         }
-        startPopoverEventMonitors()
         if !demo { usagePoller.refreshIfStale() }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             self?.refresh(updateMenu: true)
@@ -224,69 +287,59 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
         timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         menuTimer = timer
+        panel.orderFrontRegardless()
+        panel.makeKey()
     }
 
-    private func closePopover() {
-        stopPopoverEventMonitors()
-        if popover.isShown {
-            popover.close()
-        }
+    private func closePanel() {
+        guard isPanelOpen else { return }
+        isPanelOpen = false
         status?.button?.highlight(false)
+        status?.button?.displayIfNeeded()
+        panel.orderOut(nil)
+        menuTimer?.invalidate()
+        menuTimer = nil
+        if let globalEventMonitor = globalEventMonitor { NSEvent.removeMonitor(globalEventMonitor) }
+        globalEventMonitor = nil
     }
 
     @objc private func appDidResignActive() {
-        if popover.isShown { closePopover() }
+        closePanel()
     }
 
-    private func startPopoverEventMonitors() {
-        stopPopoverEventMonitors()
-        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            guard let self = self, self.popover.isShown else { return }
-            self.closePopover()
-        }
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp, .keyDown]) { [weak self] event in
-            guard let self = self, self.popover.isShown else { return event }
-            if event.type == .keyDown {
-                if event.keyCode == 53 { // Escape
-                    self.closePopover()
-                    return nil
-                }
-                return event
-            }
-            if event.type == .leftMouseUp || event.type == .rightMouseUp {
-                if let buttonWindow = self.status?.button?.window, event.window == buttonWindow {
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self = self, self.popover.isShown else { return }
-                        self.status?.button?.highlight(true)
-                    }
-                }
-                return event
-            }
-            let popoverWindow = self.popover.contentViewController?.view.window
-            let statusWindow = self.status?.button?.window
-            if event.window != popoverWindow && event.window != statusWindow {
-                self.closePopover()
-            }
-            return event
+    @objc private func applicationActivated(_ notification: Notification) {
+        if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+           app != NSRunningApplication.current {
+            closePanel()
         }
     }
 
-    private func stopPopoverEventMonitors() {
-        if let monitor = globalEventMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalEventMonitor = nil
+    private func handleLocalEvent(_ event: NSEvent) -> NSEvent? {
+        switch event.type {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            statusMouseUp = nil
+            if event.type != .otherMouseDown, let button = status?.button,
+               let window = button.window, event.window == window,
+               button.bounds.contains(button.convert(event.locationInWindow, from: nil)) {
+                statusMouseUp = event.type == .leftMouseDown ? .leftMouseUp : .rightMouseUp
+                togglePanel()
+                return nil
+            }
+            if isPanelOpen && event.window != panel { closePanel() }
+        case .leftMouseUp, .rightMouseUp:
+            if statusMouseUp == event.type {
+                statusMouseUp = nil
+                return nil
+            }
+        case .keyDown:
+            if isPanelOpen && event.keyCode == 53 { // Escape
+                closePanel()
+                return nil
+            }
+        default:
+            break
         }
-        if let monitor = localEventMonitor {
-            NSEvent.removeMonitor(monitor)
-            localEventMonitor = nil
-        }
-    }
-
-    func popoverDidClose(_ notification: Notification) {
-        stopPopoverEventMonitors()
-        menuTimer?.invalidate()
-        menuTimer = nil
-        status?.button?.highlight(false)
+        return event
     }
 
     private func refreshRequested() {
@@ -298,7 +351,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserN
     }
 
     private func showSettings() {
-        closePopover()
+        closePanel()
         if settingsWindow == nil {
             let view = WorklightSettingsView(settings: settings, authorize: { [weak self] in
                 self?.center?.requestAuthorization(options: [.alert]) { _, _ in }
