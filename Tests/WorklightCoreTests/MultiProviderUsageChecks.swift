@@ -352,25 +352,30 @@ func checkBinaryLocatorAndPollBackoff() throws {
     let localBin = tempHome.appendingPathComponent(".local/bin")
     let grokBin = tempHome.appendingPathComponent(".grok/bin")
     let customPathDir = tempHome.appendingPathComponent("custom-bin")
+    let nodeBin = tempHome.appendingPathComponent(".local/node/bin")
     try FileManager.default.createDirectory(at: localBin, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: grokBin, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: customPathDir, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: nodeBin, withIntermediateDirectories: true)
 
     let agyFile = localBin.appendingPathComponent("agy")
     let grokFile = grokBin.appendingPathComponent("grok")
     let museFile = customPathDir.appendingPathComponent("muse")
     let nonExecClaude = localBin.appendingPathComponent("claude")
-    for url in [agyFile, grokFile, museFile, nonExecClaude] {
+    let geminiFile = nodeBin.appendingPathComponent("gemini")
+    for url in [agyFile, grokFile, museFile, nonExecClaude, geminiFile] {
         try Data("#!/bin/sh\n".utf8).write(to: url)
     }
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: agyFile.path)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: grokFile.path)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: museFile.path)
     try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: nonExecClaude.path)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: geminiFile.path)
 
     try check(BinaryLocator.locate(.antigravity, home: tempHome, pathEnv: "") == agyFile.path, "locates agy in ~/.local/bin")
     try check(BinaryLocator.locate(.grok, home: tempHome, pathEnv: "") == grokFile.path, "locates grok in ~/.grok/bin")
     try check(BinaryLocator.locate(.muse, home: tempHome, pathEnv: customPathDir.path) == museFile.path, "locates muse via PATH")
+    try check(BinaryLocator.locate(.gemini, home: tempHome, pathEnv: "") == geminiFile.path, "locates gemini in ~/.local/node/bin")
     try check(BinaryLocator.locate(.claude, home: tempHome, pathEnv: "") == nil, "ignores non-executable claude file")
 
     // Poll policy & backoff state machine
@@ -429,8 +434,22 @@ func checkGeminiCredentials() throws {
     try Data(#"{"access_token":"fixture","expiry_date":20000}"#.utf8).write(to: url)
     try check(geminiAccessToken(home: home, now: 10) == "fixture", "valid cached credentials")
     try check(geminiAccessToken(home: home, now: 20) == nil, "expired credentials")
+    try check(geminiCredentials(home: home, now: 20) == .expired, "expired login distinguished from missing credentials")
+    let hint = ProviderUsageReading.snapshot(geminiLoginHint(now: 20))
+    let rows = hint.rows(now: 20)
+    try check(hint.provider == .gemini && rows.count == 1, "Gemini retains a visible login status")
+    try check(rows.first?.name == "Expired" && rows.first?.row.text == "Run gemini in Terminal to refresh"
+              && rows.first?.row.remaining == nil,
+              "login hint instructs refresh without displaying quota")
+    try check(isGeminiAuthenticationError(statusCode: 401, data: nil), "HTTP authentication rejection")
+    try check(isGeminiAuthenticationError(statusCode: 200, data: Data(#"{"error":{"code":401}}"#.utf8)), "authentication error payload")
+    try check(isGeminiAuthenticationError(statusCode: 403, data: Data(#"{"error":{"status":"UNAUTHENTICATED"}}"#.utf8)), "API authentication rejection")
+    try check(isGeminiAuthenticationError(statusCode: 400, data: Data(#"{"error":"invalid_grant"}"#.utf8)), "expired grant")
+    try check(!isGeminiAuthenticationError(statusCode: 403, data: Data(#"{"error":{"status":"PERMISSION_DENIED"}}"#.utf8)), "permission error is not expired login")
+    try check(!isGeminiAuthenticationError(statusCode: 429, data: nil), "rate limit is not expired login")
     try Data("invalid JSON".utf8).write(to: url)
     try check(geminiAccessToken(home: home, now: 10) == nil, "invalid credentials")
+    try check(geminiCredentials(home: home, now: 10) == .unavailable, "invalid credentials do not imply expiry")
 }
 
 func checkQuotaAlerts() throws {

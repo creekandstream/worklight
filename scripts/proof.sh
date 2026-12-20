@@ -82,7 +82,7 @@ network() {
         -e 'Sources/Worklight/GeminiQuota.swift:final class GeminiQuota: NSObject, URLSes''sionTaskDelegate {' \
         -e 'Sources/Worklight/GeminiQuota.swift:        let configuration = URLSes''sionConfiguration.ephemeral' \
         -e 'Sources/Worklight/GeminiQuota.swift:        let session = URLSes''sion(configuration: configuration, delegate: self, delegateQueue: nil)' \
-        -e 'Sources/Worklight/GeminiQuota.swift:    private func request(_ method: String, body: [String: Any], token: String, session: URLSes''sion) -> Data? {' \
+        -e 'Sources/Worklight/GeminiQuota.swift:    private func request(_ method: String, body: [String: Any], token: String, session: URLSes''sion) -> Response? {' \
         -e 'Sources/Worklight/GeminiQuota.swift:        let endpoint = URL(string: "https:''//cloudcode-pa.googleapis.com/v1internal:" + method)!' \
         -e 'Sources/Worklight/GeminiQuota.swift:    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' \
         -e "${status}"'final class ProviderStatusPoller: NSObject, URLSes''sionTaskDelegate {' \

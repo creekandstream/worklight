@@ -22,7 +22,12 @@ public enum BinaryLocator {
             ]
         case .gemini:
             binaryName = "gemini"
-            fixed = [home.appendingPathComponent(".local/bin/gemini").path, "/opt/homebrew/bin/gemini", "/usr/local/bin/gemini"]
+            fixed = [
+                home.appendingPathComponent(".local/bin/gemini").path,
+                home.appendingPathComponent(".local/node/bin/gemini").path,
+                "/opt/homebrew/bin/gemini",
+                "/usr/local/bin/gemini"
+            ]
         case .grok:
             binaryName = "grok"
             fixed = [
@@ -952,11 +957,41 @@ public func parseGeminiQuota(_ data: Data, now: Double) -> ProviderUsage? {
     return ProviderUsage(provider: .gemini, at: now, windows: windows.values.sorted { $0.label < $1.label }, source: "live")
 }
 
-public func geminiAccessToken(home: URL, now: Double) -> String? {
+public enum GeminiCredentials: Equatable {
+    case valid(String)
+    case expired
+    case unavailable
+}
+
+public func geminiCredentials(home: URL, now: Double) -> GeminiCredentials {
     let url = home.appendingPathComponent(".gemini/oauth_creds.json")
     guard let data = try? Data(contentsOf: url),
           let credentials = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let expiry = credentials["expiry_date"] as? Double, expiry / 1000 > now,
-          let token = credentials["access_token"] as? String, !token.isEmpty else { return nil }
+          let expiry = credentials["expiry_date"] as? Double, expiry.isFinite,
+          let token = credentials["access_token"] as? String, !token.isEmpty else { return .unavailable }
+    return expiry / 1000 > now ? .valid(token) : .expired
+}
+
+public func geminiAccessToken(home: URL, now: Double) -> String? {
+    guard case .valid(let token) = geminiCredentials(home: home, now: now) else { return nil }
     return token
+}
+
+public func isGeminiAuthenticationError(statusCode: Int, data: Data?) -> Bool {
+    if statusCode == 401 { return true }
+    guard let data = data,
+          let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let error = response["error"] else { return false }
+    if let details = error as? [String: Any], details["code"] as? Int == 401 { return true }
+    let details = String(describing: error).lowercased()
+    return details.contains("unauthenticated") || details.contains("invalid_grant")
+        || details.contains("invalid authentication credentials") || details.contains("expired token")
+        || details.contains("token expired") || details.contains("token has expired")
+}
+
+public func geminiLoginHint(now: Double) -> ProviderUsage {
+    ProviderUsage(provider: .gemini, at: now, windows: [
+        QuotaWindow(label: "Expired", remainingPercent: nil, resetText: "Run gemini in Terminal to refresh",
+                    tooltip: "Gemini CLI login expired or was rejected. Run gemini in Terminal to refresh login.")
+    ])
 }
