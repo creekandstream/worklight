@@ -19,14 +19,36 @@ public struct QuotaWindow: Equatable, Codable {
     public let resetsAt: Double?
     public let resetText: String?
     public let tooltip: String?
+    public let group: String?
 
     public init(label: String, remainingPercent: Int?, resetsAt: Double? = nil,
-                resetText: String? = nil, tooltip: String? = nil) {
+                resetText: String? = nil, tooltip: String? = nil, group: String? = nil) {
         self.label = label
         self.remainingPercent = remainingPercent.map { max(0, min(100, $0)) }
         self.resetsAt = resetsAt
         self.resetText = resetText
         self.tooltip = tooltip
+        self.group = group
+    }
+}
+
+public struct UsageRowEntry: Equatable {
+    public let name: String
+    public let row: UsageRow
+
+    public init(name: String, row: UsageRow) {
+        self.name = name
+        self.row = row
+    }
+}
+
+public struct UsageSection: Equatable {
+    public let title: String?
+    public let rows: [UsageRowEntry]
+
+    public init(title: String?, rows: [UsageRowEntry]) {
+        self.title = title
+        self.rows = rows
     }
 }
 
@@ -90,6 +112,33 @@ public struct ProviderUsage: Equatable, Codable {
         }
         return result
     }
+
+    public func sections(now: Double, timeZone: TimeZone = .current) -> [UsageSection] {
+        var order: [String?] = []
+        var grouped: [String?: [UsageRowEntry]] = [:]
+        for window in windows {
+            let key = window.group?.isEmpty == false ? window.group : nil
+            if grouped[key] == nil {
+                order.append(key)
+                grouped[key] = []
+            }
+            let row = formatQuotaWindow(window, provider: provider, observedAt: at, now: now, timeZone: timeZone)
+            grouped[key]?.append(UsageRowEntry(name: window.label, row: row))
+        }
+        var result = order.compactMap { key -> UsageSection? in
+            guard let entries = grouped[key], !entries.isEmpty else { return nil }
+            return UsageSection(title: key, rows: entries)
+        }
+        if let label = detailLabel, let value = detailValue, !label.isEmpty, !value.isEmpty {
+            let detailEntry = UsageRowEntry(name: label, row: UsageRow(text: value, remaining: nil, tooltip: nil))
+            if let last = result.popLast() {
+                result.append(UsageSection(title: last.title, rows: last.rows + [detailEntry]))
+            } else {
+                result.append(UsageSection(title: nil, rows: [detailEntry]))
+            }
+        }
+        return result
+    }
 }
 
 public enum ProviderUsageReading: Equatable {
@@ -134,6 +183,18 @@ public enum ProviderUsageReading: Equatable {
             return usage.rows(now: now, timeZone: timeZone)
         case .codexLocal(let reading):
             return UsagePeriod.allCases.map { ($0.title, reading.row($0, now: now, timeZone: timeZone)) }
+        }
+    }
+
+    public func sections(now: Double, timeZone: TimeZone = .current) -> [UsageSection] {
+        switch self {
+        case .snapshot(let usage):
+            return usage.sections(now: now, timeZone: timeZone)
+        case .codexLocal(let reading):
+            let entries = UsagePeriod.allCases.map {
+                UsageRowEntry(name: $0.title, row: reading.row($0, now: now, timeZone: timeZone))
+            }
+            return [UsageSection(title: nil, rows: entries)]
         }
     }
 }

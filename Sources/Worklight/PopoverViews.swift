@@ -49,8 +49,13 @@ struct WorklightPopover: View {
             sum + (row.task?.isEmpty == false ? 66 : 49)
         }
         let usage = state.usage.reduce(0) { total, reading in
-            let rowsHeight = reading.rows(now: state.now).reduce(0) { sum, entry in
-                sum + (entry.row.remaining != nil ? 46 : 20)
+            let sections = reading.sections(now: state.now)
+            let rowsHeight = sections.reduce(0) { sectionSum, section in
+                let titleHeight = section.title != nil ? 20 : 0
+                let itemsHeight = section.rows.reduce(0) { sum, entry in
+                    sum + (entry.row.remaining != nil ? 46 : 20)
+                }
+                return sectionSum + titleHeight + itemsHeight
             }
             let creditsHeight = reading.resetCredits != nil ? 20 : 0
             return total + 34 + rowsHeight + creditsHeight
@@ -189,45 +194,54 @@ struct WorklightPopover: View {
                                         .help("\(incident.severity.badgeLabel): \(incident.summary)")
                                     }
                                 }
-                                ForEach(Array(reading.rows(now: state.now).enumerated()), id: \.offset) { _, entry in
-                                    if let remaining = entry.row.remaining {
-                                        let resetLabel = entry.row.relativeResetText(now: state.now)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(entry.name)
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                                .lineLimit(1)
-                                            UsageProgressBar(remaining: remaining, tint: headroomColor(for: remaining))
+                                ForEach(Array(reading.sections(now: state.now).enumerated()), id: \.offset) { sectionIndex, section in
+                                    if let title = section.title, !title.isEmpty {
+                                        Text(title)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                            .padding(.top, sectionIndex == 0 ? 0 : 4)
+                                    }
+                                    ForEach(Array(section.rows.enumerated()), id: \.offset) { _, entry in
+                                        if let remaining = entry.row.remaining {
+                                            let resetLabel = entry.row.relativeResetText(now: state.now)
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(entry.name)
+                                                    .font(.caption)
+                                                    .foregroundColor(.secondary)
+                                                    .lineLimit(1)
+                                                UsageProgressBar(remaining: remaining, tint: headroomColor(for: remaining))
+                                                HStack(spacing: 8) {
+                                                    Text("\(remaining)% left")
+                                                        .font(.caption.weight(.medium))
+                                                        .monospacedDigit()
+                                                        .foregroundColor(.primary)
+                                                    Spacer(minLength: 8)
+                                                    if !resetLabel.isEmpty {
+                                                        Text(resetLabel)
+                                                            .font(.caption)
+                                                            .monospacedDigit()
+                                                            .foregroundColor(.secondary)
+                                                            .lineLimit(1)
+                                                    }
+                                                }
+                                            }
+                                            .help(usageTooltip(for: entry.row))
+                                        } else {
                                             HStack(spacing: 8) {
-                                                Text("\(remaining)% left")
+                                                Text(entry.name)
+                                                    .font(.caption)
+                                                    .foregroundColor(.secondary)
+                                                    .lineLimit(1)
+                                                Spacer(minLength: 8)
+                                                Text(entry.row.text)
                                                     .font(.caption.weight(.medium))
                                                     .monospacedDigit()
                                                     .foregroundColor(.primary)
-                                                Spacer(minLength: 8)
-                                                if !resetLabel.isEmpty {
-                                                    Text(resetLabel)
-                                                        .font(.caption)
-                                                        .monospacedDigit()
-                                                        .foregroundColor(.secondary)
-                                                        .lineLimit(1)
-                                                }
+                                                    .lineLimit(1)
                                             }
+                                            .help(entry.row.tooltip ?? "")
                                         }
-                                        .help(usageTooltip(for: entry.row))
-                                    } else {
-                                        HStack(spacing: 8) {
-                                            Text(entry.name)
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                                .lineLimit(1)
-                                            Spacer(minLength: 8)
-                                            Text(entry.row.text)
-                                                .font(.caption.weight(.medium))
-                                                .monospacedDigit()
-                                                .foregroundColor(.primary)
-                                                .lineLimit(1)
-                                        }
-                                        .help(entry.row.tooltip ?? "")
                                     }
                                 }
                                 if let credits = reading.resetCredits {

@@ -39,20 +39,21 @@ public struct QuotaAlertTracker {
         for window in usage.windows {
             guard let remaining = window.remainingPercent,
                   window.resetsAt.map({ $0 > usage.at }) != false else { continue }
-            let old = previous[usage.provider]?[window.label]
+            let windowKey = window.group.flatMap { $0.isEmpty ? nil : "\($0) \(window.label)" } ?? window.label
+            let old = previous[usage.provider]?[windowKey]
             let reset = old.map { $0.remaining < 100 && remaining == 100 &&
                 ($0.resetsAt == nil || $0.resetsAt! <= usage.at) } ?? false
             let newWindow = old.map { $0.resetsAt != window.resetsAt &&
                 ($0.resetsAt ?? .infinity) <= usage.at } ?? false
             var warned = (reset || newWindow) ? false : old?.warned ?? false
-            if reset { alerts.append(.reset(window.label)) }
+            if reset { alerts.append(.reset(windowKey)) }
             if remaining <= 10 && !warned {
                 if let old = old, old.remaining > 10 || newWindow {
-                    alerts.append(.low(window.label))
+                    alerts.append(.low(windowKey))
                 }
                 warned = true
             }
-            previous[usage.provider, default: [:]][window.label] =
+            previous[usage.provider, default: [:]][windowKey] =
                 Reading(remaining: remaining, resetsAt: window.resetsAt, warned: warned)
         }
         return alerts

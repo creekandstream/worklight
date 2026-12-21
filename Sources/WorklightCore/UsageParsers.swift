@@ -379,62 +379,107 @@ private func selectMostConstrained(_ candidates: [AgyCandidate]) -> AgyCandidate
     }
 }
 
+private func normalizeAntigravityGroupName(_ raw: String) -> String {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let lower = trimmed.lowercased()
+    if lower.contains("gemini") {
+        return "Gemini"
+    }
+    if lower.contains("claude") || lower.contains("gpt") || lower.contains("3p") {
+        return "Claude / GPT"
+    }
+    return trimmed.isEmpty ? "Models" : trimmed
+}
+
+private struct AgyGroupBuckets {
+    let rawName: String
+    let displayName: String
+    var fiveHour: [AgyCandidate] = []
+    var weekly: [AgyCandidate] = []
+}
+
 public func parseAntigravityUsageJSON(_ data: Data, now: Double) -> ProviderUsage? {
     guard let envelope = try? JSONDecoder().decode(AgyUsageEnvelope.self, from: data) else { return nil }
     if let status = envelope.status, status.uppercased() != "SUCCESS" { return nil }
 
-    var fiveHourCandidates: [AgyCandidate] = []
-    var weeklyCandidates: [AgyCandidate] = []
-    var groupSummaries: [String] = []
+    var groupOrder: [String] = []
+    var groupsByDisplay: [String: AgyGroupBuckets] = [:]
+
+    func recordCandidate(rawGroupName: String, period: UsagePeriod, remaining: Int, fraction: Double, resetsAt: Double?) {
+        let displayName = normalizeAntigravityGroupName(rawGroupName)
+        if groupsByDisplay[displayName] == nil {
+            groupOrder.append(displayName)
+            groupsByDisplay[displayName] = AgyGroupBuckets(rawName: rawGroupName, displayName: displayName)
+        }
+        let candidate = AgyCandidate(group: rawGroupName, remaining: remaining, fraction: fraction, resetsAt: resetsAt)
+        if period == .fiveHour {
+            groupsByDisplay[displayName]?.fiveHour.append(candidate)
+        } else {
+            groupsByDisplay[displayName]?.weekly.append(candidate)
+        }
+    }
 
     if let groups = envelope.command?.data?.groups, !groups.isEmpty {
         for group in groups {
-            let groupName = group.name ?? "Models"
-            var groupParts: [String] = []
+            let rawName = group.name ?? "Models"
             for bucket in group.buckets ?? [] {
                 guard let period = agyBucketPeriod(bucket),
                       let fraction = bucket.remaining_fraction,
                       let remaining = remainingFromFraction(fraction) else { continue }
                 let resetsAt = parseISO8601(bucket.reset_time)
-                let candidate = AgyCandidate(group: groupName, remaining: remaining, fraction: fraction, resetsAt: resetsAt)
-                if period == .fiveHour {
-                    fiveHourCandidates.append(candidate)
-                    groupParts.append("\(remaining)% (5h)")
-                } else {
-                    weeklyCandidates.append(candidate)
-                    groupParts.append("\(remaining)% (weekly)")
-                }
-            }
-            if !groupParts.isEmpty {
-                groupSummaries.append("\(groupName): \(groupParts.joined(separator: ", "))")
+                recordCandidate(rawGroupName: rawName, period: period, remaining: remaining,
+                                fraction: fraction, resetsAt: resetsAt)
             }
         }
     } else if let response = envelope.response, !response.isEmpty {
         for line in response.components(separatedBy: .newlines) {
             let columns = line.components(separatedBy: "\t")
             guard columns.count >= 3 else { continue }
-            let groupName = columns[0].trimmingCharacters(in: .whitespaces)
+            let rawName = columns[0].trimmingCharacters(in: .whitespaces)
             let bucketName = columns[1].lowercased()
             let pctString = columns[2].trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")
             guard let pct = Double(pctString), (0...100).contains(pct) else { continue }
             let remaining = max(0, min(100, Int(pct.rounded())))
             let resetsAt = columns.count >= 4 ? parseISO8601(columns[3]) : nil
-            let candidate = AgyCandidate(group: groupName, remaining: remaining, fraction: pct / 100.0, resetsAt: resetsAt)
             if bucketName.contains("five hour") || bucketName.contains("5-hour") || bucketName.contains("5h") {
-                fiveHourCandidates.append(candidate)
+                recordCandidate(rawGroupName: rawName, period: .fiveHour, remaining: remaining,
+                                fraction: pct / 100.0, resetsAt: resetsAt)
             } else if bucketName.contains("weekly") {
-                weeklyCandidates.append(candidate)
+                recordCandidate(rawGroupName: rawName, period: .weekly, remaining: remaining,
+                                fraction: pct / 100.0, resetsAt: resetsAt)
             }
         }
     }
 
+    let populatedGroups = groupOrder.compactMap { displayName -> AgyGroupBuckets? in
+        guard let bucketGroup = groupsByDisplay[displayName],
+              !bucketGroup.fiveHour.isEmpty || !bucketGroup.weekly.isEmpty else { return nil }
+        return bucketGroup
+    }
+    guard !populatedGroups.isEmpty else { return nil }
+
+    let includeGroupLabels = populatedGroups.count > 1
     var windows: [QuotaWindow] = []
-    if let five = selectMostConstrained(fiveHourCandidates) {
-        windows.append(QuotaWindow(label: UsagePeriod.fiveHour.title, remainingPercent: five.remaining, resetsAt: five.resetsAt))
+    var groupSummaries: [String] = []
+
+    for group in populatedGroups {
+        let groupLabel = includeGroupLabels ? group.displayName : nil
+        var groupParts: [String] = []
+        if let five = selectMostConstrained(group.fiveHour) {
+            windows.append(QuotaWindow(label: UsagePeriod.fiveHour.title, remainingPercent: five.remaining,
+                                       resetsAt: five.resetsAt, group: groupLabel))
+            groupParts.append("\(five.remaining)% (5h)")
+        }
+        if let week = selectMostConstrained(group.weekly) {
+            windows.append(QuotaWindow(label: UsagePeriod.weekly.title, remainingPercent: week.remaining,
+                                       resetsAt: week.resetsAt, group: groupLabel))
+            groupParts.append("\(week.remaining)% (weekly)")
+        }
+        if !groupParts.isEmpty {
+            groupSummaries.append("\(group.rawName): \(groupParts.joined(separator: ", "))")
+        }
     }
-    if let week = selectMostConstrained(weeklyCandidates) {
-        windows.append(QuotaWindow(label: UsagePeriod.weekly.title, remainingPercent: week.remaining, resetsAt: week.resetsAt))
-    }
+
     guard !windows.isEmpty else { return nil }
     let tooltip = groupSummaries.count > 1 ? groupSummaries.joined(separator: "\n") : groupSummaries.first
     let agyData = envelope.command?.data

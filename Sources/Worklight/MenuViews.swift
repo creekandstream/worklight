@@ -117,7 +117,7 @@ final class SessionMenuView: NSView {
 final class UsageMenuView: NSView {
     private var heading = "Codex usage"
     private var updated = ""
-    private var windows: [(name: String, row: UsageRow)] = []
+    private var sections: [UsageSection] = []
     private var showTopDivider = false
 
     override init(frame: NSRect) {
@@ -135,22 +135,28 @@ final class UsageMenuView: NSView {
     func update(_ reading: ProviderUsageReading, now: Double, showTopDivider: Bool = false) {
         self.heading = reading.heading
         self.updated = reading.updated(now: now) ?? ""
-        self.windows = reading.rows(now: now)
+        self.sections = reading.sections(now: now)
         self.showTopDivider = showTopDivider
-        let targetHeight = CGFloat(26 + max(1, windows.count) * 18) + (showTopDivider ? 6 : 0)
+        let allRows = sections.flatMap(\.rows)
+        let titleCount = sections.filter { $0.title?.isEmpty == false }.count
+        let contentHeight = max(18, allRows.count * 18 + titleCount * 16)
+        let targetHeight = CGFloat(26 + contentHeight) + (showTopDivider ? 6 : 0)
         if frame.size.height != targetHeight || frame.size.width != itemWidth {
             frame.size = NSSize(width: itemWidth, height: targetHeight)
         }
         var tips: [String] = []
         if let providerTip = reading.tooltip, !providerTip.isEmpty { tips.append(providerTip) }
-        for tip in windows.compactMap({ $0.row.tooltip }) where !tips.contains(tip) {
+        for tip in allRows.compactMap({ $0.row.tooltip }) where !tips.contains(tip) {
             tips.append(tip)
         }
         toolTip = tips.isEmpty ? nil : tips.joined(separator: "\n")
-        let details = windows.map { name, row in
-            let percent = row.remaining.map { "\($0)% remaining, " } ?? ""
-            let reason = row.tooltip.map { ", \($0)" } ?? ""
-            return "\(name), \(percent)\(row.text)\(reason)"
+        let details = sections.flatMap { section -> [String] in
+            let prefix = section.title.map { "\($0), " } ?? ""
+            return section.rows.map { entry in
+                let percent = entry.row.remaining.map { "\($0)% remaining, " } ?? ""
+                let reason = entry.row.tooltip.map { ", \($0)" } ?? ""
+                return "\(prefix)\(entry.name), \(percent)\(entry.row.text)\(reason)"
+            }
         }
         let headerParts = updated.isEmpty ? [heading] : [heading, updated]
         setAccessibilityLabel((headerParts + details).joined(separator: ", "))
@@ -176,29 +182,37 @@ final class UsageMenuView: NSView {
                      font: .systemFont(ofSize: 12, weight: .medium), color: .labelColor)
         drawMenuText(updated, in: NSRect(x: right - 140, y: headerY, width: 140, height: 17),
                      font: font, color: secondary, alignment: .right)
-        for (index, window) in windows.enumerated() {
-            let y = headerY - 19 - CGFloat(index) * 18
-            drawMenuText(window.name, in: NSRect(x: inset, y: y, width: 56, height: 17), font: font, color: secondary)
-            if let remaining = window.row.remaining {
-                let bar = NSRect(x: inset + 58, y: y + 5, width: 76, height: 7)
-                let track = NSBezierPath(roundedRect: bar, xRadius: 3.5, yRadius: 3.5)
-                NSColor.tertiaryLabelColor.setFill()
-                track.fill()
-                if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-                    secondary.setStroke()
-                    track.stroke()
-                }
-                if remaining > 0 {
-                    let fill = NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(remaining) / 100, height: bar.height)
-                    NSColor.labelColor.setFill()
-                    NSBezierPath(roundedRect: fill, xRadius: min(3.5, fill.width / 2), yRadius: 3.5).fill()
-                }
-                drawMenuText("\(remaining)%", in: NSRect(x: bar.maxX + 6, y: y, width: 34, height: 17),
-                             font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: .labelColor)
+        var y = headerY - 19
+        for section in sections {
+            if let title = section.title, !title.isEmpty {
+                drawMenuText(title, in: NSRect(x: inset, y: y + 1, width: right - inset, height: 15),
+                             font: .systemFont(ofSize: 11, weight: .semibold), color: secondary)
+                y -= 16
             }
-            let textLeft = window.row.remaining == nil ? inset + 58 : right - 116
-            drawMenuText(window.row.text, in: NSRect(x: textLeft, y: y, width: right - textLeft, height: 17),
-                         font: font, color: secondary, alignment: .right)
+            for entry in section.rows {
+                drawMenuText(entry.name, in: NSRect(x: inset, y: y, width: 56, height: 17), font: font, color: secondary)
+                if let remaining = entry.row.remaining {
+                    let bar = NSRect(x: inset + 58, y: y + 5, width: 76, height: 7)
+                    let track = NSBezierPath(roundedRect: bar, xRadius: 3.5, yRadius: 3.5)
+                    NSColor.tertiaryLabelColor.setFill()
+                    track.fill()
+                    if NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+                        secondary.setStroke()
+                        track.stroke()
+                    }
+                    if remaining > 0 {
+                        let fill = NSRect(x: bar.minX, y: bar.minY, width: bar.width * CGFloat(remaining) / 100, height: bar.height)
+                        NSColor.labelColor.setFill()
+                        NSBezierPath(roundedRect: fill, xRadius: min(3.5, fill.width / 2), yRadius: 3.5).fill()
+                    }
+                    drawMenuText("\(remaining)%", in: NSRect(x: bar.maxX + 6, y: y, width: 34, height: 17),
+                                 font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium), color: .labelColor)
+                }
+                let textLeft = entry.row.remaining == nil ? inset + 58 : right - 116
+                drawMenuText(entry.row.text, in: NSRect(x: textLeft, y: y, width: right - textLeft, height: 17),
+                             font: font, color: secondary, alignment: .right)
+                y -= 18
+            }
         }
     }
 }

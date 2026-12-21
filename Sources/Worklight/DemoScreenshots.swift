@@ -46,7 +46,10 @@ func makeDemoFixture() -> DemoFixture {
         provider: .antigravity,
         at: now - 12,
         windows: [
-            QuotaWindow(label: "Quota", remainingPercent: 91, resetsAt: now + 4 * 3600 + 15 * 60),
+            QuotaWindow(label: "5-hour", remainingPercent: 91, resetsAt: now + 4 * 3600 + 15 * 60, group: "Gemini"),
+            QuotaWindow(label: "Weekly", remainingPercent: 84, resetsAt: now + 5 * 86400 + 6 * 3600, group: "Gemini"),
+            QuotaWindow(label: "5-hour", remainingPercent: 100, group: "Claude / GPT"),
+            QuotaWindow(label: "Weekly", remainingPercent: 100, group: "Claude / GPT"),
         ]
     )
     let grokUsage = ProviderUsage(

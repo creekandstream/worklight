@@ -142,15 +142,30 @@ func checkAntigravityUsageParsing() throws {
         throw CheckError.failed("parse live agy usage --json payload", #line)
     }
     try check(usage.provider == .antigravity, "Antigravity provider")
-    try check(usage.windows.count == 2, "Antigravity 5-hour and Weekly windows")
-    try check(usage.windows[0].label == "5-hour" && usage.windows[0].remainingPercent == 99 && usage.windows[0].resetsAt != nil,
-              "Antigravity selects most constrained 5-hour bucket")
-    try check(usage.windows[1].label == "Weekly" && usage.windows[1].remainingPercent == 100 && usage.windows[1].resetsAt != nil,
-              "Antigravity selects weekly bucket with reset time")
+    try check(usage.windows.count == 4, "Antigravity exposes both Gemini and Claude / GPT pools")
+    try check(usage.windows[0].group == "Gemini" && usage.windows[0].label == "5-hour" && usage.windows[0].remainingPercent == 99 && usage.windows[0].resetsAt != nil,
+              "Antigravity Gemini 5-hour bucket")
+    try check(usage.windows[1].group == "Gemini" && usage.windows[1].label == "Weekly" && usage.windows[1].remainingPercent == 100 && usage.windows[1].resetsAt != nil,
+              "Antigravity Gemini Weekly bucket")
+    try check(usage.windows[2].group == "Claude / GPT" && usage.windows[2].label == "5-hour" && usage.windows[2].remainingPercent == 100 && usage.windows[2].resetsAt == nil,
+              "Antigravity Claude / GPT 5-hour bucket without reset_time")
+    try check(usage.windows[3].group == "Claude / GPT" && usage.windows[3].label == "Weekly" && usage.windows[3].remainingPercent == 100 && usage.windows[3].resetsAt == nil,
+              "Antigravity Claude / GPT Weekly bucket without reset_time")
+
+    let sections = usage.sections(now: baseNow, timeZone: eastern)
+    try check(sections.count == 2, "Antigravity renders two sub-group sections")
+    try check(sections[0].title == "Gemini" && sections[0].rows.map(\.name) == ["5-hour", "Weekly"],
+              "Antigravity Gemini section rows")
+    try check(sections[1].title == "Claude / GPT" && sections[1].rows.map(\.name) == ["5-hour", "Weekly"],
+              "Antigravity Claude / GPT section rows")
+    try check(sections[1].rows[0].row.remaining == 100 && sections[1].rows[0].row.text == "Full",
+              "Untouched Claude / GPT 5-hour bucket displays Full cleanly")
+    try check(sections[1].rows[1].row.remaining == 100 && sections[1].rows[1].row.text == "Full",
+              "Untouched Claude / GPT Weekly bucket displays Full cleanly")
     try check(usage.tooltip?.contains("Gemini Models") == true && usage.tooltip?.contains("Claude and GPT models") == true,
               "Antigravity tooltip summarizes both groups")
 
-    // Untouched 100% bucket with no reset_time formats as Full
+    // Single-group fallback: untouched 100% bucket with no reset_time formats as Full without sub-group header
     let untouched = """
     {
       "status": "SUCCESS",
@@ -168,11 +183,14 @@ func checkAntigravityUsageParsing() throws {
     guard let fullUsage = parseAntigravityUsageJSON(Data(untouched.utf8), now: baseNow) else {
         throw CheckError.failed("parse untouched agy bucket", #line)
     }
+    let fullSections = fullUsage.sections(now: baseNow, timeZone: eastern)
+    try check(fullSections.count == 1 && fullSections[0].title == nil,
+              "single-group agy payload falls back cleanly without sub-group header")
     let fullRows = fullUsage.rows(now: baseNow, timeZone: eastern)
     try check(fullRows.count == 1 && fullRows[0].row.remaining == 100 && fullRows[0].row.text == "Full",
               "untouched 100% bucket displays Full")
 
-    // TSV response fallback
+    // TSV response fallback (single group)
     let tsvOnly = """
     {
       "status": "SUCCESS",
@@ -183,6 +201,25 @@ func checkAntigravityUsageParsing() throws {
         throw CheckError.failed("parse agy TSV fallback", #line)
     }
     try check(tsvUsage.windows.map(\.remainingPercent) == [72, 88], "TSV fallback parses both windows")
+    try check(tsvUsage.sections(now: baseNow, timeZone: eastern).count == 1 && tsvUsage.sections(now: baseNow, timeZone: eastern)[0].title == nil,
+              "single-group TSV fallback has no sub-group header")
+
+    // TSV response fallback (multi-group grouped by column 1)
+    let multiGroupTSV = """
+    {
+      "status": "SUCCESS",
+      "response": "Gemini Models\\tFive Hour Limit Remaining\\t72%\\t2026-12-18T11:45:45Z\\nGemini Models\\tWeekly Limit Remaining\\t88%\\t2026-12-24T09:20:58Z\\nClaude and GPT models\\tFive Hour Limit Remaining\\t100%\\nClaude and GPT models\\tWeekly Limit Remaining\\t95%\\t2026-12-24T09:20:58Z\\n"
+    }
+    """
+    guard let multiTSVUsage = parseAntigravityUsageJSON(Data(multiGroupTSV.utf8), now: baseNow) else {
+        throw CheckError.failed("parse multi-group agy TSV fallback", #line)
+    }
+    let multiTSVSections = multiTSVUsage.sections(now: baseNow, timeZone: eastern)
+    try check(multiTSVSections.count == 2, "multi-group TSV fallback produces two sections")
+    try check(multiTSVSections[0].title == "Gemini" && multiTSVSections[0].rows.map(\.row.remaining) == [72, 88],
+              "multi-group TSV Gemini pool")
+    try check(multiTSVSections[1].title == "Claude / GPT" && multiTSVSections[1].rows.map(\.row.remaining) == [100, 95],
+              "multi-group TSV Claude / GPT pool")
 
     // Non-SUCCESS rejected
     let failed = #"{"status":"ERROR","command":{"data":{"groups":[]}}}"#
