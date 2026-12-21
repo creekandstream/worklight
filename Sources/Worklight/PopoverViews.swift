@@ -57,23 +57,67 @@ private struct FlowLayout: Layout {
 
 private struct InsetCard<Content: View>: View {
     let content: Content
+    let borderTint: Color?
+    let hoverable: Bool
+    @SwiftUI.State private var isHovered = false
 
-    init(@ViewBuilder content: () -> Content) {
+    init(borderTint: Color? = nil, hoverable: Bool = true, @ViewBuilder content: () -> Content) {
+        self.borderTint = borderTint
+        self.hoverable = hoverable
         self.content = content()
     }
+
+    private var hovering: Bool { hoverable && isHovered }
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
+                    .fill(Color.primary.opacity(hovering ? 0.09 : 0.05))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    .strokeBorder(
+                        borderTint.map { $0.opacity(hovering ? 0.38 : 0.25) }
+                            ?? Color.primary.opacity(hovering ? 0.15 : 0.08),
+                        lineWidth: borderTint == nil ? 0.5 : 1
+                    )
             )
+            .onHover { if hoverable { isHovered = $0 } }
+            .animation(.easeOut(duration: 0.12), value: isHovered)
     }
+}
+
+/// Subtle hover fill for rows and footer buttons.
+private struct HoverHighlight: ViewModifier {
+    var cornerRadius: CGFloat = 6
+    var restingOpacity: Double = 0
+    var hoverOpacity: Double = 0.07
+    @SwiftUI.State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.primary.opacity(isHovered ? hoverOpacity : restingOpacity))
+            )
+            .onHover { isHovered = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovered)
+    }
+}
+
+private extension View {
+    func hoverHighlight(cornerRadius: CGFloat = 6) -> some View {
+        modifier(HoverHighlight(cornerRadius: cornerRadius))
+    }
+}
+
+/// Reset-credit badge colors with readable contrast in both appearances.
+private func resetBadgeColors(dark: Bool) -> (text: Color, fill: Color) {
+    dark
+        ? (Color(red: 0.376, green: 0.647, blue: 0.980), Color(red: 0.376, green: 0.647, blue: 0.980).opacity(0.20))
+        : (Color(red: 0.07, green: 0.25, blue: 0.62), Color(red: 0.145, green: 0.388, blue: 0.922).opacity(0.14))
 }
 
 private struct UsageProgressBar: View {
@@ -118,7 +162,7 @@ struct WorklightPopover: View {
 
     private var contentHeight: CGFloat {
         let partitioned = partitionedRows
-        var height: CGFloat = 24 // top/bottom padding
+        var height: CGFloat = 20 // top/bottom padding
         // Agents section header
         height += 20
         if partitioned.active.isEmpty && partitioned.available.isEmpty {
@@ -160,7 +204,7 @@ struct WorklightPopover: View {
             }
         }
         // Keep Mac awake card + spacing
-        height += 52
+        height += 52 + (state.usage.isEmpty ? 0 : 6)
         return min(maxScrollHeight, height)
     }
 
@@ -185,6 +229,17 @@ struct WorklightPopover: View {
         colorScheme == .dark
             ? Color(red: 0.20, green: 0.83, blue: 0.41)
             : Color(red: 0.14, green: 0.70, blue: 0.33)
+    }
+
+    /// Status color for the active card border; nil keeps the neutral border.
+    private func activeBorderTint(for rows: [Row]) -> Color? {
+        if rows.contains(where: { $0.state == .waiting }) {
+            return Color(nsColor: settings.rowTint(for: .waiting))
+        }
+        if rows.contains(where: { $0.state == .working }) {
+            return Color(nsColor: settings.rowTint(for: .working))
+        }
+        return nil
     }
 
     private func usageTooltip(for row: UsageRow) -> String {
@@ -388,6 +443,7 @@ struct WorklightPopover: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .contentShape(Rectangle())
+        .hoverHighlight(cornerRadius: 8)
     }
 
     @ViewBuilder
@@ -421,6 +477,7 @@ struct WorklightPopover: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
         )
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .hoverHighlight(cornerRadius: 7)
 
         if isClickable {
             Button { focus(row) } label: { content }
@@ -495,6 +552,7 @@ struct WorklightPopover: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(Color.primary.opacity(0.08))
                         )
+                        .hoverHighlight(cornerRadius: 6)
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
@@ -531,10 +589,10 @@ struct WorklightPopover: View {
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(resetBadgeColors(dark: colorScheme == .dark).text)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.16)))
+                            .background(Capsule().fill(resetBadgeColors(dark: colorScheme == .dark).fill))
                             .help(badge.tooltip)
                         }
                         if let detail = headerDetail {
@@ -598,7 +656,7 @@ struct WorklightPopover: View {
                             }
                         } else {
                             if !partitioned.active.isEmpty {
-                                InsetCard {
+                                InsetCard(borderTint: activeBorderTint(for: partitioned.active), hoverable: false) {
                                     VStack(spacing: 0) {
                                         ForEach(Array(partitioned.active.enumerated()), id: \.element.identity) { idx, row in
                                             if idx > 0 {
@@ -670,10 +728,11 @@ struct WorklightPopover: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
                     }
+                    .padding(.top, state.usage.isEmpty ? 0 : 6)
                 }
                 .padding(.horizontal, 12)
                 .padding(.top, 11)
-                .padding(.bottom, 10)
+                .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
@@ -688,8 +747,11 @@ struct WorklightPopover: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 3)
+                        .hoverHighlight(cornerRadius: 6)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("Refresh")
                 .accessibilityLabel("Refresh")
 
@@ -705,8 +767,11 @@ struct WorklightPopover: View {
                     Image(systemName: "gearshape")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.secondary)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 3)
+                        .hoverHighlight(cornerRadius: 6)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("Settings")
                 .accessibilityLabel("Settings")
 
@@ -714,8 +779,11 @@ struct WorklightPopover: View {
                     Text("Quit")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .hoverHighlight(cornerRadius: 6)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
