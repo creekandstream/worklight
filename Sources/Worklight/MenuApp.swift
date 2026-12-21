@@ -12,13 +12,14 @@ private final class MenuPanel: NSPanel {
 final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     private var status: NSStatusItem?
     private let popoverState = PopoverState()
-    private let panel = MenuPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 200),
+    private let panel = MenuPanel(contentRect: NSRect(x: 0, y: 0, width: 356, height: 200),
                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private lazy var panelContent = NSHostingController(rootView: WorklightPopover(
         state: popoverState, settings: settings,
         icon: { [weak self] agent in self?.glyph(for: GlyphKey(agent: agent)) ?? NSImage() },
         focus: { [weak self] row in self?.closePanel(); self?.activate(row) },
-        toggleKeepAwake: { [weak self] in self?.toggleKeepAwake() },
+        setKeepAwake: { [weak self] mode in self?.setKeepAwakeMode(mode) },
+        refreshExpiredProvider: { [weak self] provider in self?.refreshExpiredProvider(provider) },
         refresh: { [weak self] in self?.refreshRequested() },
         openSettings: { [weak self] in self?.showSettings() },
         openStatusPage: { [weak self] url in self?.closePanel(); NSWorkspace.shared.open(url) },
@@ -47,6 +48,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var statusAppearanceObservation: NSKeyValueObservation?
     private var appliedStatus: StatusButtonValues?
     private let debugStatus = ProcessInfo.processInfo.environment["WORKLIGHT_DEBUG"] == "1"
+    private var lastRefreshAt: Double?
     private let demo: Bool
     private let demoFixture: Bool
     init(demo: Bool, demoFixture: Bool = false) {
@@ -156,6 +158,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 popoverState.usage = fixture.usage
                 popoverState.incidents = [:]
                 popoverState.now = fixture.now
+                popoverState.lastUpdatedAt = fixture.usage.compactMap(\.observedAt).max() ?? fixture.now
                 popoverState.keepAwakeMode = fixture.keepAwakeMode
             } else {
                 let visibleRows = deduplicateDoneRows(display.rows)
@@ -163,9 +166,11 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                 popoverState.clickableRowIdentities = Set(visibleRows.compactMap { row in
                     resolveClickTarget(for: row, allowProcessScan: false) != nil ? key(row) : nil
                 })
-                popoverState.usage = resolvedUsageReadings()
+                let readings = resolvedUsageReadings()
+                popoverState.usage = readings
                 popoverState.incidents = settings.providerStatusEnabled ? providerIncidents : [:]
                 popoverState.now = now
+                popoverState.lastUpdatedAt = readings.compactMap(\.observedAt).max() ?? lastRefreshAt ?? now
                 popoverState.keepAwakeMode = settings.keepAwakeMode
             }
         }
@@ -218,10 +223,36 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         refresh(updateMenu: true, updatePower: true)
     }
 
-    private func toggleKeepAwake() {
-        let next: KeepAwakeMode = settings.keepAwakeMode == .off ? .always : .off
-        settings.defaults.set(next.rawValue, forKey: KeepAwakeMode.defaultsKey)
+    private func setKeepAwakeMode(_ mode: KeepAwakeMode) {
+        guard settings.keepAwakeMode != mode else { return }
+        settings.defaults.set(mode.rawValue, forKey: KeepAwakeMode.defaultsKey)
         settingsChanged()
+    }
+
+    private func refreshExpiredProvider(_ provider: UsageProvider) {
+        closePanel()
+        let command = expiredProviderRefreshCommand(for: provider)
+        openTerminalRunningCommand(command)
+    }
+
+    private func openTerminalRunningCommand(_ command: String) {
+        let script = """
+        on run argv
+            tell application "Terminal"
+                activate
+                do script (item 1 of argv)
+            end tell
+        end run
+        """
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = ["-e", script, command]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try? process.run()
+            process.waitUntilExit()
+        }
     }
 
     private func updateKeepAwake(rows: [Row]) {
@@ -268,7 +299,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         let visible = screen.visibleFrame
         let top = min(anchor.minY - 2, visible.maxY)
         let availableHeight = max(1, top - visible.minY)
-        let size = panelContent.sizeThatFits(in: NSSize(width: 340, height: availableHeight))
+        let size = panelContent.sizeThatFits(in: NSSize(width: 356, height: availableHeight))
         let height = min(ceil(size.height), availableHeight)
         let x = max(visible.minX, min(anchor.midX - size.width / 2, visible.maxX - size.width))
         let frame = NSRect(x: x, y: top - height, width: size.width, height: height)
@@ -355,11 +386,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     private func refreshRequested() {
+        lastRefreshAt = Date().timeIntervalSince1970
         monitor.refresh(files: true)
         if !demo {
             usagePoller.refreshNow()
             if settings.providerStatusEnabled { statusPoller.refreshNow() }
         }
+        refresh(updateMenu: true)
     }
 
     private func showSettings() {

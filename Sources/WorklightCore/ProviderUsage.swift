@@ -144,7 +144,7 @@ public struct ProviderUsage: Equatable, Codable {
         return result
     }
 
-    public func sections(now: Double, timeZone: TimeZone = .current) -> [UsageSection] {
+    public func sections(now: Double, timeZone: TimeZone = .current, includeDetailRow: Bool = true) -> [UsageSection] {
         var order: [String?] = []
         var grouped: [String?: [UsageRowEntry]] = [:]
         for window in windows {
@@ -160,7 +160,7 @@ public struct ProviderUsage: Equatable, Codable {
             guard let entries = grouped[key], !entries.isEmpty else { return nil }
             return UsageSection(title: key, rows: entries)
         }
-        if let label = detailLabel, let value = detailValue, !label.isEmpty, !value.isEmpty {
+        if includeDetailRow, let label = detailLabel, let value = detailValue, !label.isEmpty, !value.isEmpty {
             let detailEntry = UsageRowEntry(name: label, row: UsageRow(text: value, remaining: nil, tooltip: nil))
             if let last = result.popLast() {
                 result.append(UsageSection(title: last.title, rows: last.rows + [detailEntry]))
@@ -217,15 +217,23 @@ public enum ProviderUsageReading: Equatable {
         }
     }
 
-    public func sections(now: Double, timeZone: TimeZone = .current) -> [UsageSection] {
+    public func sections(now: Double, timeZone: TimeZone = .current, includeDetailRow: Bool = true) -> [UsageSection] {
         switch self {
         case .snapshot(let usage):
-            return usage.sections(now: now, timeZone: timeZone)
+            return usage.sections(now: now, timeZone: timeZone, includeDetailRow: includeDetailRow)
         case .codexLocal(let reading):
             let entries = UsagePeriod.allCases.map {
                 UsageRowEntry(name: $0.title, row: reading.row($0, now: now, timeZone: timeZone))
             }
             return [UsageSection(title: nil, rows: entries)]
+        }
+    }
+
+    public var observedAt: Double? {
+        switch self {
+        case .snapshot(let usage): return usage.at
+        case .codexLocal(.snapshot(let usage)): return usage.at
+        case .codexLocal(.problem): return nil
         }
     }
 }

@@ -1,7 +1,17 @@
-public enum KeepAwakeMode: String {
+public enum KeepAwakeMode: String, CaseIterable, Hashable {
     case off, working, always
 
     public static let defaultsKey = "keepAwake"
+
+    public static let segmentModes: [KeepAwakeMode] = [.off, .working, .always]
+
+    public var segmentTitle: String {
+        switch self {
+        case .off: return "Off"
+        case .working: return "Working"
+        case .always: return "Always"
+        }
+    }
 }
 
 struct KeepAwakePolicy {

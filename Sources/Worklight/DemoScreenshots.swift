@@ -24,6 +24,7 @@ func makeDemoFixture() -> DemoFixture {
                branch: "feat/hero", task: "Refine landing hero layout and typography"),
         Signal(.grok, "demo-grok", "api-worker", .completed, now - 180,
                branch: "fix/retry"),
+        Signal(.bot, "demo-bot", "Grok Bot", .presence, now - 5),
     ]
     for signal in signals {
         _ = model.apply(signal, now: now, notify: false)
@@ -31,7 +32,7 @@ func makeDemoFixture() -> DemoFixture {
 
     let display = model.display(at: now, doneSeenAt: now)
     let visibleRows = deduplicateDoneRows(display.rows)
-    let clickable = Set(visibleRows.filter { $0.state == .working }.map { $0.agent.rawValue + "/" + $0.id })
+    let clickable = Set(visibleRows.filter { $0.state == .working || $0.state == .open }.map { $0.agent.rawValue + "/" + $0.id })
 
     let codexUsage = ProviderUsage(
         provider: .codex,
@@ -40,7 +41,7 @@ func makeDemoFixture() -> DemoFixture {
             QuotaWindow(label: "5-hour", remainingPercent: 82, resetsAt: now + 3 * 3600 + 40 * 60),
             QuotaWindow(label: "Weekly", remainingPercent: 64, resetsAt: now + 4 * 86400 + 12 * 3600),
         ],
-        resetCredits: LimitResetCredits(available: 1)
+        resetCredits: LimitResetCredits(available: 1, expiresAt: now + 4 * 86400 + 21 * 3600)
     )
     let antigravityUsage = ProviderUsage(
         provider: .antigravity,
@@ -52,19 +53,15 @@ func makeDemoFixture() -> DemoFixture {
             QuotaWindow(label: "Weekly", remainingPercent: 100, group: "Claude / GPT"),
         ]
     )
+    let geminiUsage = geminiLoginHint(now: now - 18)
     let grokUsage = ProviderUsage(
         provider: .grok,
         at: now - 20,
         windows: [
-            QuotaWindow(label: "Daily", remainingPercent: 76, resetsAt: now + 14 * 3600 + 20 * 60),
-        ]
-    )
-    let geminiUsage = ProviderUsage(
-        provider: .gemini,
-        at: now - 18,
-        windows: [
-            QuotaWindow(label: "Gemini 2.5 Pro", remainingPercent: 88, resetsAt: now + 21 * 3600 + 10 * 60),
-        ]
+            QuotaWindow(label: "Weekly", remainingPercent: 60, resetsAt: now + 4 * 86400 + 14 * 3600),
+        ],
+        detailLabel: "Prepaid",
+        detailValue: "$10.00"
     )
 
     return DemoFixture(
@@ -72,7 +69,7 @@ func makeDemoFixture() -> DemoFixture {
         display: display,
         rows: visibleRows,
         clickableRowIdentities: clickable,
-        usage: [.snapshot(codexUsage), .snapshot(antigravityUsage), .snapshot(grokUsage), .snapshot(geminiUsage)],
+        usage: [.snapshot(codexUsage), .snapshot(antigravityUsage), .snapshot(geminiUsage), .snapshot(grokUsage)],
         keepAwakeMode: .working
     )
 }
@@ -84,6 +81,7 @@ func makeDemoPopoverState(_ fixture: DemoFixture) -> PopoverState {
     state.usage = fixture.usage
     state.incidents = [:]
     state.now = fixture.now
+    state.lastUpdatedAt = fixture.usage.compactMap(\.observedAt).max() ?? fixture.now
     state.keepAwakeMode = fixture.keepAwakeMode
     return state
 }
@@ -303,7 +301,8 @@ func writeDemoScreenshots(in directory: URL) throws {
         settings: settings,
         icon: { renderGlyph(GlyphKey(agent: $0)) },
         focus: { _ in },
-        toggleKeepAwake: {},
+        setKeepAwake: { _ in },
+        refreshExpiredProvider: { _ in },
         refresh: {},
         openSettings: {},
         openStatusPage: { _ in },
