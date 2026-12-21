@@ -25,6 +25,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         openStatusPage: { [weak self] url in self?.closePanel(); NSWorkspace.shared.open(url) },
         quit: { NSApp.terminate(nil) }))
     private var isPanelOpen = false
+    private var lastOutsideDismissalAt: TimeInterval?
     private var statusMouseUp: NSEvent.EventType?
     private var settingsWindow: NSWindow?
     private lazy var settings = Settings()
@@ -64,7 +65,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         logStatus("created status item")
         configurePanel()
         status?.button?.target = self
-        status?.button?.action = #selector(togglePanel)
+        status?.button?.action = #selector(statusButtonAction)
+        // Mouse toggles belong to the local monitor. Keep the action for non-mouse activation.
+        status?.button?.sendAction(on: [])
         // Consume status-button mouse presses before NSButtonCell begins tracking.
         localEventMonitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .leftMouseUp, .rightMouseUp, .keyDown]
@@ -317,9 +320,17 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         panelContent.view.layoutSubtreeIfNeeded()
     }
 
-    @objc private func togglePanel() {
+    @objc private func statusButtonAction() {
+        togglePanel()
+    }
+
+    private func togglePanel(mouseDownAt: TimeInterval? = nil) {
         if isPanelOpen {
             closePanel()
+            return
+        }
+        if let mouseDownAt = mouseDownAt,
+           shouldSuppressPopoverOpening(mouseDownAt: mouseDownAt, dismissedAt: lastOutsideDismissalAt) {
             return
         }
         guard let button = status?.button, button.window?.screen != nil else { return }
@@ -331,7 +342,14 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         doneSeenAt = now
         refresh(updateMenu: true, updatePower: true)
         globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            self?.closePanel()
+            guard let self = self else { return }
+            let buttonRect = self.status?.button.flatMap { button in
+                button.window?.convertToScreen(button.convert(button.bounds, to: nil))
+            }
+            if shouldDismissPopover(mouseLocation: NSEvent.mouseLocation, statusButtonRect: buttonRect,
+                                    panelRect: self.panel.frame) {
+                self.closePanel(outsideDismissal: true)
+            }
         }
         if !demo { usagePoller.refreshIfStale() }
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -344,8 +362,9 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         panel.makeKey()
     }
 
-    private func closePanel() {
+    private func closePanel(outsideDismissal: Bool = false) {
         guard isPanelOpen else { return }
+        if outsideDismissal { lastOutsideDismissalAt = ProcessInfo.processInfo.systemUptime }
         isPanelOpen = false
         status?.button?.highlight(false)
         status?.button?.displayIfNeeded()
@@ -357,13 +376,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     @objc private func appDidResignActive() {
-        closePanel()
+        closePanel(outsideDismissal: true)
     }
 
     @objc private func applicationActivated(_ notification: Notification) {
         if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
            app != NSRunningApplication.current {
-            closePanel()
+            closePanel(outsideDismissal: true)
         }
     }
 
@@ -375,10 +394,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
                let window = button.window, event.window == window,
                button.bounds.contains(button.convert(event.locationInWindow, from: nil)) {
                 statusMouseUp = event.type == .leftMouseDown ? .leftMouseUp : .rightMouseUp
-                togglePanel()
+                togglePanel(mouseDownAt: event.timestamp)
                 return nil
             }
-            if isPanelOpen && event.window != panel { closePanel() }
+            if isPanelOpen && event.window != panel { closePanel(outsideDismissal: true) }
         case .leftMouseUp, .rightMouseUp:
             if statusMouseUp == event.type {
                 statusMouseUp = nil
