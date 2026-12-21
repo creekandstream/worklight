@@ -57,12 +57,10 @@ private struct FlowLayout: Layout {
 
 private struct InsetCard<Content: View>: View {
     let content: Content
-    let borderTint: Color?
     let hoverable: Bool
     @SwiftUI.State private var isHovered = false
 
-    init(borderTint: Color? = nil, hoverable: Bool = true, @ViewBuilder content: () -> Content) {
-        self.borderTint = borderTint
+    init(hoverable: Bool = true, @ViewBuilder content: () -> Content) {
         self.hoverable = hoverable
         self.content = content()
     }
@@ -76,13 +74,10 @@ private struct InsetCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Color.primary.opacity(hovering ? 0.09 : 0.05))
             )
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(
-                        borderTint.map { $0.opacity(hovering ? 0.38 : 0.25) }
-                            ?? Color.primary.opacity(hovering ? 0.15 : 0.08),
-                        lineWidth: borderTint == nil ? 0.5 : 1
-                    )
+                    .strokeBorder(Color.primary.opacity(hovering ? 0.15 : 0.08), lineWidth: 0.5)
             )
             .onHover { if hoverable { isHovered = $0 } }
             .animation(.easeOut(duration: 0.12), value: isHovered)
@@ -92,6 +87,7 @@ private struct InsetCard<Content: View>: View {
 /// Subtle hover fill for rows and footer buttons.
 private struct HoverHighlight: ViewModifier {
     var cornerRadius: CGFloat = 6
+    var tint: Color = .primary
     var restingOpacity: Double = 0
     var hoverOpacity: Double = 0.07
     @SwiftUI.State private var isHovered = false
@@ -100,7 +96,7 @@ private struct HoverHighlight: ViewModifier {
         content
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.primary.opacity(isHovered ? hoverOpacity : restingOpacity))
+                    .fill(tint.opacity(isHovered ? hoverOpacity : restingOpacity))
             )
             .onHover { isHovered = $0 }
             .animation(.easeOut(duration: 0.12), value: isHovered)
@@ -108,8 +104,10 @@ private struct HoverHighlight: ViewModifier {
 }
 
 private extension View {
-    func hoverHighlight(cornerRadius: CGFloat = 6) -> some View {
-        modifier(HoverHighlight(cornerRadius: cornerRadius))
+    func hoverHighlight(cornerRadius: CGFloat = 6, tint: Color = .primary,
+                        restingOpacity: Double = 0, hoverOpacity: Double = 0.07) -> some View {
+        modifier(HoverHighlight(cornerRadius: cornerRadius, tint: tint,
+                                restingOpacity: restingOpacity, hoverOpacity: hoverOpacity))
     }
 }
 
@@ -229,17 +227,6 @@ struct WorklightPopover: View {
         colorScheme == .dark
             ? Color(red: 0.20, green: 0.83, blue: 0.41)
             : Color(red: 0.14, green: 0.70, blue: 0.33)
-    }
-
-    /// Status color for the active card border; nil keeps the neutral border.
-    private func activeBorderTint(for rows: [Row]) -> Color? {
-        if rows.contains(where: { $0.state == .waiting }) {
-            return Color(nsColor: settings.rowTint(for: .waiting))
-        }
-        if rows.contains(where: { $0.state == .working }) {
-            return Color(nsColor: settings.rowTint(for: .working))
-        }
-        return nil
     }
 
     private func usageTooltip(for row: UsageRow) -> String {
@@ -363,7 +350,7 @@ struct WorklightPopover: View {
         case .waiting:
             return row.waitReason ?? "Needs you"
         case .done:
-            return "Done · \(relativeDoneTime(from: row.enteredAt, now: state.now))"
+            return "Done"
         case .working, .open:
             return row.state.label
         }
@@ -373,6 +360,7 @@ struct WorklightPopover: View {
     private func activeRowContent(for row: Row, isClickable: Bool) -> some View {
         let title = agentRowTitle(for: row)
         let providerSuffix = agentRowProviderSuffix(for: row)
+        let statusTint = row.state == .working || row.state == .waiting
         HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -429,8 +417,10 @@ struct WorklightPopover: View {
                 }
             }
             Spacer(minLength: 4)
-            if row.state == .working && settings.defaults.bool(forKey: "timer") {
-                Text(elapsed(state.now - row.enteredAt))
+            if row.state == .done || (row.state == .working && settings.defaults.bool(forKey: "timer")) {
+                Text(row.state == .done
+                     ? relativeDoneTime(from: row.enteredAt, now: state.now)
+                     : elapsed(state.now - row.enteredAt))
                     .monospacedDigit()
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
@@ -444,7 +434,9 @@ struct WorklightPopover: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .contentShape(Rectangle())
-        .hoverHighlight(cornerRadius: 8)
+        .hoverHighlight(cornerRadius: statusTint ? 0 : 8,
+                        tint: statusTint ? Color(nsColor: settings.rowTint(for: row.state)) : .primary,
+                        restingOpacity: statusTint ? 0.10 : 0, hoverOpacity: statusTint ? 0.15 : 0.07)
     }
 
     @ViewBuilder
@@ -657,7 +649,7 @@ struct WorklightPopover: View {
                             }
                         } else {
                             if !partitioned.active.isEmpty {
-                                InsetCard(borderTint: activeBorderTint(for: partitioned.active), hoverable: false) {
+                                InsetCard(hoverable: false) {
                                     VStack(spacing: 0) {
                                         ForEach(Array(partitioned.active.enumerated()), id: \.element.identity) { idx, row in
                                             if idx > 0 {
@@ -792,6 +784,11 @@ struct WorklightPopover: View {
         }
         .frame(width: 356)
         .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+        )
     }
 }
 

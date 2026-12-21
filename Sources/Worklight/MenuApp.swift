@@ -279,8 +279,18 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         material.layer?.cornerRadius = 12
         material.layer?.cornerCurve = .continuous
         material.layer?.masksToBounds = true
-        material.layer?.borderWidth = 0.5
-        material.layer?.borderColor = NSColor.separatorColor.cgColor
+        let cornerRadius: CGFloat = 12
+        let maskSize = NSSize(width: 2 * cornerRadius + 1, height: 2 * cornerRadius + 1)
+        let mask = NSImage(size: maskSize, flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: cornerRadius, yRadius: cornerRadius).fill()
+            return true
+        }
+        mask.isTemplate = true
+        mask.capInsets = NSEdgeInsets(top: cornerRadius, left: cornerRadius,
+                                     bottom: cornerRadius, right: cornerRadius)
+        mask.resizingMode = .stretch
+        material.maskImage = mask
         let container = NSViewController()
         container.view = material
         container.addChild(panelContent)
