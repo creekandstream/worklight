@@ -4,7 +4,26 @@ import WorklightCore
 
 func checkPopoverDismissal() throws {
     let button = CGRect(x: -100, y: 800, width: 40, height: 24)
+    let statusItem = CGRect(x: -100, y: 798, width: 40, height: 30)
+    let windowBounds = CGRect(origin: .zero, size: statusItem.size)
     let panel = CGRect(x: -300, y: 500, width: 356, height: 298)
+
+    for location in [CGPoint(x: 20, y: 28), CGPoint(x: 20, y: 30),
+                     CGPoint(x: 0, y: 30), CGPoint(x: 40, y: 30)] {
+        let screenLocation = CGPoint(x: statusItem.minX + location.x, y: statusItem.minY + location.y)
+        try check(!button.contains(screenLocation), "fixture is above the inset button")
+        try check(isStatusItemHit(mouseLocation: location, statusItemRect: windowBounds),
+                  "upper strip and window edges reach the local toggle handler")
+        try check(!shouldDismissPopover(mouseLocation: screenLocation, statusButtonRect: statusItem, panelRect: panel),
+                  "upper strip and screen edges do not trigger global outside dismissal")
+    }
+    for location in [CGPoint(x: -1, y: 28), CGPoint(x: 41, y: 28), CGPoint(x: 20, y: 31)] {
+        try check(!isStatusItemHit(mouseLocation: location, statusItemRect: windowBounds),
+                  "click just outside the window is not a status-item hit")
+        let screenLocation = CGPoint(x: statusItem.minX + location.x, y: statusItem.minY + location.y)
+        try check(shouldDismissPopover(mouseLocation: screenLocation, statusButtonRect: statusItem, panelRect: panel),
+                  "click outside both the status item and panel dismisses the popover")
+    }
     try check(!shouldDismissPopover(mouseLocation: CGPoint(x: -80, y: 810),
                                    statusButtonRect: button, panelRect: panel), "status button click is left to the toggle handler")
     try check(!shouldDismissPopover(mouseLocation: CGPoint(x: -80, y: 600),

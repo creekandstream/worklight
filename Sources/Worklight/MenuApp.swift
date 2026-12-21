@@ -343,10 +343,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         refresh(updateMenu: true, updatePower: true)
         globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             guard let self = self else { return }
-            let buttonRect = self.status?.button.flatMap { button in
-                button.window?.convertToScreen(button.convert(button.bounds, to: nil))
-            }
-            if shouldDismissPopover(mouseLocation: NSEvent.mouseLocation, statusButtonRect: buttonRect,
+            let statusItemRect = self.status?.button?.window?.frame
+            if shouldDismissPopover(mouseLocation: NSEvent.mouseLocation, statusButtonRect: statusItemRect,
                                     panelRect: self.panel.frame) {
                 self.closePanel(outsideDismissal: true)
             }
@@ -392,7 +390,8 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             statusMouseUp = nil
             if event.type != .otherMouseDown, let button = status?.button,
                let window = button.window, event.window == window,
-               button.bounds.contains(button.convert(event.locationInWindow, from: nil)) {
+               isStatusItemHit(mouseLocation: event.locationInWindow,
+                               statusItemRect: NSRect(origin: .zero, size: window.frame.size)) {
                 statusMouseUp = event.type == .leftMouseDown ? .leftMouseUp : .rightMouseUp
                 togglePanel(mouseDownAt: event.timestamp)
                 return nil
