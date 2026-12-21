@@ -41,9 +41,10 @@ public struct Signal {
     public let task: String?
     public let waitReason: String?
     public let logPath: String?
+    public let pool: String?
     public init(_ agent: Agent, _ id: String, _ project: String, _ event: Evidence, _ at: Double,
                 desktop: Bool = false, owner: Owner? = nil, cwd: String? = nil, branch: String? = nil,
-                task: String? = nil, waitReason: String? = nil, logPath: String? = nil) {
+                task: String? = nil, waitReason: String? = nil, logPath: String? = nil, pool: String? = nil) {
         self.agent = agent
         self.id = id
         self.project = project
@@ -56,6 +57,7 @@ public struct Signal {
         self.task = task
         self.waitReason = waitReason
         self.logPath = logPath
+        self.pool = pool
     }
 }
 
@@ -76,6 +78,7 @@ public struct Row: Codable {
     public var task: String?
     public var waitReason: String?
     public var logPath: String?
+    public var pool: String?
     public var activeOwner: Owner? { state == .working || state == .waiting ? owner : nil }
     fileprivate var confirmedWait = false
     public var action: String {
@@ -213,7 +216,7 @@ public struct Model {
         sessions[key] = Row(agent: s.agent, id: s.id, project: project, state: state,
                             enteredAt: entered, lastSeen: s.at, ttl: ttl, desktop: s.desktop || old?.desktop == true,
                             owner: owners[key]?.owner, cwd: cwd, branch: branch, task: task, waitReason: waitReason,
-                            logPath: logPath)
+                            logPath: logPath, pool: (s.pool?.isEmpty == false) ? s.pool : old?.pool)
         let alreadyConfirmed = old?.state == .waiting && old?.confirmedWait == true
         if state == .waiting {
             sessions[key]?.confirmedWait = alreadyConfirmed || s.event == .approval

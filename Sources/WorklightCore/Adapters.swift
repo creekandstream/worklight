@@ -65,11 +65,11 @@ public struct Hook: Codable {
     public let owner: Owner?
     public let agent: Agent, id: String, project: String, event: String, at: Double
     public let noBackground: Bool?, desktop: Bool?
-    public let cwd: String?, branch: String?, task: String?, waitReason: String?
+    public let cwd: String?, branch: String?, task: String?, waitReason: String?, pool: String?
 
     public init(owner: Owner?, agent: Agent, id: String, project: String, event: String, at: Double,
                 noBackground: Bool?, desktop: Bool?, cwd: String? = nil, branch: String? = nil,
-                task: String? = nil, waitReason: String? = nil) {
+                task: String? = nil, waitReason: String? = nil, pool: String? = nil) {
         self.owner = owner
         self.agent = agent
         self.id = id
@@ -82,11 +82,12 @@ public struct Hook: Codable {
         self.branch = branch
         self.task = task
         self.waitReason = waitReason
+        self.pool = pool
     }
 }
 public struct Context {
     public var id = "", project = "", desktop = false
-    public var cwd: String?, branch: String?, task: String?
+    public var cwd: String?, branch: String?, task: String?, pool: String?
     var turn: String?, turnActive = false, pendingStop = false
     var permissionPhase = false, ambiguous = false
     var pendingTool: String?
@@ -102,7 +103,7 @@ public protocol Adapter {
 public extension Adapter {
     func signal(_ c: Context, _ e: Evidence, _ at: Double, waitReason: String? = nil) -> Signal {
         Signal(agent, c.id, c.project, e, at, desktop: c.desktop,
-               cwd: c.cwd, branch: c.branch, task: c.task, waitReason: waitReason)
+               cwd: c.cwd, branch: c.branch, task: c.task, waitReason: waitReason, pool: c.pool)
     }
     func open(_ at: Double) -> Signal { Signal(agent, "_presence", agent.app, .presence, at) }
 }
@@ -246,6 +247,7 @@ public struct AntigravityAdapter: Adapter {
     public func read(_ input: Input, context c: inout Context, at: Double) -> Signal? {
         if case .presence = input { return open(at) }
         guard case .hook(let h) = input else { return nil }
+        if let pool = h.pool, !pool.isEmpty { c.pool = pool }
         let event: Evidence
         switch h.event {
         case "PreInvocation": event = .start

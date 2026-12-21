@@ -45,6 +45,11 @@ enum HookReceiver {
             date = parsed
         }
         let (host, owner) = ancestry(provider)
+        var pool: String?
+        if provider == .antigravity {
+            pool = (payload["model"] as? String).flatMap { antigravityPool(model: $0) }
+            if pool == nil, let pid = owner?.pid { pool = antigravityPool(arguments: processArguments(pid)) }
+        }
         let agent: Agent = provider == .claude && host == "Claude" ? .desktop : provider.agent
         // The global hook file is shared with the desktop clients.
         if provider == .antigravity && owner == nil { return }
@@ -67,8 +72,24 @@ enum HookReceiver {
         let receipt = Hook(owner: owner, agent: agent, id: session, project: basename(cwd),
                            event: event, at: date.timeIntervalSince1970,
                            noBackground: (payload["background_tasks"] as? [Any])?.isEmpty == true,
-                           desktop: host == "Codex", cwd: cwd, branch: branch, task: task, waitReason: waitReason)
+                           desktop: host == "Codex", cwd: cwd, branch: branch, task: task, waitReason: waitReason, pool: pool)
         try record(receipt, home: home)
+    }
+
+    /// Argument vector of a process via sysctl (no `ps`, no network, no extra permissions).
+    private static func processArguments(_ pid: pid_t) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0 else { return [] }
+        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
+        var parts = buf[4..<size].split(separator: 0, omittingEmptySubsequences: false)
+            .map { String(decoding: $0, as: UTF8.self) }
+        guard !parts.isEmpty else { return [] }
+        parts.removeFirst()  // executable path
+        while let first = parts.first, first.isEmpty { parts.removeFirst() }
+        return Array(parts.prefix(argc))
     }
 
     private static func extractSafeTaskSummary(from payload: [String: Any], cwd: String?) -> String? {

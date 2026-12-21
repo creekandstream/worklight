@@ -36,7 +36,36 @@ public func agentRowProviderSuffix(for row: Row) -> String? {
         || title.caseInsensitiveCompare(row.agent.app) == .orderedSame {
         return nil
     }
+    if row.agent == .antigravity, let pool = row.pool, !pool.isEmpty {
+        return "· \(row.agent.rawValue) (\(pool))"
+    }
     return "· \(row.agent.rawValue)"
+}
+
+/// Maps an Antigravity model id to its quota pool: `Claude`, `GPT`, or `Gemini`. Nil/empty means the default (`Gemini`).
+public func antigravityPool(model: String?) -> String? {
+    let m = (model ?? "").lowercased()
+    if m.isEmpty || m.contains("gemini") { return "Gemini" }
+    if m.contains("claude") { return "Claude" }
+    if m.contains("gpt") || m.contains("openai") { return "GPT" }
+    return nil
+}
+
+/// Reads `--model <id>`, `--model=<id>`, `-m <id>` from an `agy` argument vector. No `--model` means the default pool.
+public func antigravityPool(arguments: [String]) -> String? {
+    var model: String?
+    var i = 0
+    while i < arguments.count {
+        let a = arguments[i]
+        if a == "--model" || a == "-m" {
+            model = i + 1 < arguments.count ? arguments[i + 1] : nil
+            i += 1
+        } else if a.hasPrefix("--model=") {
+            model = String(a.dropFirst(8))
+        }
+        i += 1
+    }
+    return antigravityPool(model: model)
 }
 
 /// Concise label for an idle Available app chip (e.g. `Grok Bot`, `Claude`, `ChatGPT`).

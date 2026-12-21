@@ -41,6 +41,18 @@ func checkPopoverControlCenterPresentation() throws {
               "Done row whose title matches provider name suppresses redundant suffix")
     try check(agentRowProviderSuffix(for: projectRow) == "· Codex",
               "Project row retains · Codex provider suffix")
+    func agyRow(_ id: String, _ args: [String]) -> Row {
+        var m = Model()
+        _ = m.apply(Signal(.antigravity, id, "site", .completed, now - 60, pool: antigravityPool(arguments: args)), now: now, notify: false)
+        // A later hook without pool info must keep the persisted pool.
+        _ = m.apply(Signal(.antigravity, id, "site", .completed, now - 50), now: now, notify: false)
+        return m.display(at: now).rows.first { $0.id == id }!
+    }
+    try check(agentRowProviderSuffix(for: agyRow("a1", ["agy", "--model", "claude-sonnet-5-5-medium"])) == "· Antigravity (Claude)", "agy claude model -> Claude")
+    try check(agentRowProviderSuffix(for: agyRow("a2", ["agy", "-m", "gpt-5"])) == "· Antigravity (GPT)", "agy gpt model -> GPT")
+    try check(agentRowProviderSuffix(for: agyRow("a3", ["agy", "--model=gemini-3-pro"])) == "· Antigravity (Gemini)", "agy gemini model -> Gemini")
+    try check(agentRowProviderSuffix(for: agyRow("a4", ["agy"])) == "· Antigravity (Gemini)", "agy without model -> Gemini")
+    try check(agentRowProviderSuffix(for: partitioned.active.first(where: { $0.id == "ag-1" })!) == "· Antigravity", "unknown pool falls back to Antigravity")
     try check(availableAppChipTitle(for: grokBotRow) == "Grok Bot"
               && availableAppChipTitle(for: claudeAppRow) == "Claude"
               && availableAppChipTitle(for: chatGPTRow) == "ChatGPT",

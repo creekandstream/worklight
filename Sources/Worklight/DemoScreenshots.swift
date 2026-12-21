@@ -21,7 +21,7 @@ func makeDemoFixture() -> DemoFixture {
         Signal(.codex, "demo-codex", "worklight", .start, now - 84,
                branch: "main", task: "Add LaunchAgent fallback for Start at login"),
         Signal(.antigravity, "demo-agy", "site-demo", .start, now - 42,
-               branch: "feat/hero", task: "Refine landing hero layout and typography"),
+               branch: "feat/hero", task: "Refine landing hero layout and typography", pool: "Claude"),
         Signal(.grok, "demo-grok", "api-worker", .completed, now - 180,
                branch: "fix/retry"),
         Signal(.bot, "demo-bot", "Grok Bot", .presence, now - 5),
