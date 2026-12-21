@@ -14,6 +14,7 @@ final class PopoverState: ObservableObject {
 private struct UsageProgressBar: View {
     let remaining: Int
     let tint: Color
+    var height: CGFloat = 5
 
     var body: some View {
         GeometryReader { geo in
@@ -24,11 +25,11 @@ private struct UsageProgressBar: View {
                 if fraction > 0 {
                     Capsule()
                         .fill(tint)
-                        .frame(width: max(6, geo.size.width * fraction))
+                        .frame(width: max(height, geo.size.width * fraction))
                 }
             }
         }
-        .frame(height: 6)
+        .frame(height: height)
     }
 }
 
@@ -45,22 +46,27 @@ struct WorklightPopover: View {
     var maxScrollHeight: CGFloat = 620
 
     private var contentHeight: CGFloat {
-        let jobs = state.rows.isEmpty ? 49 : state.rows.reduce(0) { sum, row in
-            sum + (row.task?.isEmpty == false ? 66 : 49)
+        let jobs = state.rows.isEmpty ? 42 : state.rows.reduce(0) { sum, row in
+            sum + (row.task?.isEmpty == false ? 60 : 44)
         }
         let usage = state.usage.reduce(0) { total, reading in
             let sections = reading.sections(now: state.now)
             let rowsHeight = sections.reduce(0) { sectionSum, section in
-                let titleHeight = section.title != nil ? 20 : 0
-                let itemsHeight = section.rows.reduce(0) { sum, entry in
-                    sum + (entry.row.remaining != nil ? 46 : 20)
+                let titleHeight = (section.title?.isEmpty == false) ? 16 : 0
+                let itemsHeight = section.layoutRows.reduce(0) { sum, layoutRow in
+                    switch layoutRow {
+                    case .pair:
+                        return sum + 28
+                    case .single(let entry):
+                        return sum + (entry.row.remaining != nil ? 28 : 18)
+                    }
                 }
                 return sectionSum + titleHeight + itemsHeight
             }
-            let creditsHeight = reading.resetCredits != nil ? 20 : 0
-            return total + 34 + rowsHeight + creditsHeight
+            let creditsHeight = reading.resetCredits != nil ? 18 : 0
+            return total + 26 + rowsHeight + creditsHeight
         }
-        return min(maxScrollHeight, CGFloat(56 + jobs + (state.usage.isEmpty ? 0 : 32 + usage)))
+        return min(maxScrollHeight, CGFloat(48 + jobs + (state.usage.isEmpty ? 0 : 28 + usage)))
     }
 
     private var keepAwakeBadge: String {
@@ -78,9 +84,108 @@ struct WorklightPopover: View {
     }
 
     private func usageTooltip(for row: UsageRow) -> String {
-        if let tooltip = row.tooltip, !tooltip.isEmpty { return tooltip }
-        if row.resetsAt != nil, !row.text.isEmpty { return row.text }
-        return ""
+        row.fullTooltip
+    }
+
+    private func usageAccessibilityLabel(for entry: UsageRowEntry) -> String {
+        var parts = [entry.name]
+        if let remaining = entry.row.remaining {
+            parts.append("\(remaining)% remaining")
+        }
+        let tip = entry.row.fullTooltip
+        if !tip.isEmpty {
+            parts.append(tip)
+        } else if !entry.row.text.isEmpty {
+            parts.append(entry.row.text)
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private func pairedUsageCell(for entry: UsageRowEntry) -> some View {
+        let resetLabel = entry.row.compactResetText(now: state.now)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(compactWindowLabel(entry.name))
+                    .font(.caption2.weight(.medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                if let remaining = entry.row.remaining {
+                    Text("\(remaining)%")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                if !resetLabel.isEmpty {
+                    Text(resetLabel)
+                        .font(.caption2)
+                        .monospacedDigit()
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            if let remaining = entry.row.remaining {
+                UsageProgressBar(remaining: remaining, tint: headroomColor(for: remaining), height: 4)
+            } else {
+                Capsule()
+                    .fill(Color.primary.opacity(0.06))
+                    .frame(height: 4)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(usageTooltip(for: entry.row))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(usageAccessibilityLabel(for: entry))
+    }
+
+    @ViewBuilder
+    private func singleUsageRow(for entry: UsageRowEntry) -> some View {
+        if let remaining = entry.row.remaining {
+            let resetLabel = entry.row.compactResetText(now: state.now)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(entry.name)
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                    Text("\(remaining)%")
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if !resetLabel.isEmpty {
+                        Text(resetLabel)
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                UsageProgressBar(remaining: remaining, tint: headroomColor(for: remaining), height: 4)
+            }
+            .help(usageTooltip(for: entry.row))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(usageAccessibilityLabel(for: entry))
+        } else {
+            HStack(spacing: 8) {
+                Text(entry.name)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                Text(entry.row.text)
+                    .font(.caption.weight(.medium))
+                    .monospacedDigit()
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+            }
+            .help(usageTooltip(for: entry.row))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(usageAccessibilityLabel(for: entry))
+        }
     }
 
     private func rowStatusText(for row: Row) -> String {
@@ -148,10 +253,10 @@ struct WorklightPopover: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Agents").font(.headline)
                     if state.rows.isEmpty {
-                        Text("No active agents").foregroundColor(.secondary).padding(.vertical, 8)
+                        Text("No active agents").foregroundColor(.secondary).padding(.vertical, 6)
                     }
                     ForEach(state.rows, id: \.identity) { row in
                         let isClickable = state.clickableRowIdentities.contains(row.identity)
@@ -167,9 +272,10 @@ struct WorklightPopover: View {
                         Divider()
                         Text("Usage").font(.headline)
                         ForEach(state.usage, id: \.provider) { reading in
-                            VStack(alignment: .leading, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 5) {
                                 HStack(spacing: 6) {
-                                    Text(reading.provider.rawValue).fontWeight(.medium)
+                                    Text(reading.provider.rawValue)
+                                        .font(.subheadline.weight(.semibold))
                                     if let incident = state.incidents[reading.provider] {
                                         let badgeColor: Color = incident.severity.isSevere ? .red : .orange
                                         Button {
@@ -197,50 +303,20 @@ struct WorklightPopover: View {
                                 ForEach(Array(reading.sections(now: state.now).enumerated()), id: \.offset) { sectionIndex, section in
                                     if let title = section.title, !title.isEmpty {
                                         Text(title)
-                                            .font(.caption.weight(.semibold))
+                                            .font(.caption2.weight(.semibold))
                                             .foregroundColor(.secondary)
                                             .lineLimit(1)
-                                            .padding(.top, sectionIndex == 0 ? 0 : 4)
+                                            .padding(.top, sectionIndex == 0 ? 0 : 2)
                                     }
-                                    ForEach(Array(section.rows.enumerated()), id: \.offset) { _, entry in
-                                        if let remaining = entry.row.remaining {
-                                            let resetLabel = entry.row.relativeResetText(now: state.now)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(entry.name)
-                                                    .font(.caption)
-                                                    .foregroundColor(.secondary)
-                                                    .lineLimit(1)
-                                                UsageProgressBar(remaining: remaining, tint: headroomColor(for: remaining))
-                                                HStack(spacing: 8) {
-                                                    Text("\(remaining)% left")
-                                                        .font(.caption.weight(.medium))
-                                                        .monospacedDigit()
-                                                        .foregroundColor(.primary)
-                                                    Spacer(minLength: 8)
-                                                    if !resetLabel.isEmpty {
-                                                        Text(resetLabel)
-                                                            .font(.caption)
-                                                            .monospacedDigit()
-                                                            .foregroundColor(.secondary)
-                                                            .lineLimit(1)
-                                                    }
-                                                }
+                                    ForEach(Array(section.layoutRows.enumerated()), id: \.offset) { _, layoutRow in
+                                        switch layoutRow {
+                                        case .pair(let left, let right):
+                                            HStack(alignment: .top, spacing: 10) {
+                                                pairedUsageCell(for: left)
+                                                pairedUsageCell(for: right)
                                             }
-                                            .help(usageTooltip(for: entry.row))
-                                        } else {
-                                            HStack(spacing: 8) {
-                                                Text(entry.name)
-                                                    .font(.caption)
-                                                    .foregroundColor(.secondary)
-                                                    .lineLimit(1)
-                                                Spacer(minLength: 8)
-                                                Text(entry.row.text)
-                                                    .font(.caption.weight(.medium))
-                                                    .monospacedDigit()
-                                                    .foregroundColor(.primary)
-                                                    .lineLimit(1)
-                                            }
-                                            .help(entry.row.tooltip ?? "")
+                                        case .single(let entry):
+                                            singleUsageRow(for: entry)
                                         }
                                     }
                                 }
@@ -250,7 +326,7 @@ struct WorklightPopover: View {
                                             .font(.caption2)
                                             .foregroundColor(.accentColor)
                                         Text(credits.summary(now: state.now))
-                                            .font(.caption)
+                                            .font(.caption2)
                                             .monospacedDigit()
                                             .foregroundColor(.primary.opacity(0.85))
                                             .lineLimit(1)
@@ -259,7 +335,7 @@ struct WorklightPopover: View {
                             }
                         }
                     }
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
             }.scrollIndicators(.hidden).frame(idealHeight: contentHeight, maxHeight: contentHeight)
             Divider()
             Button(action: toggleKeepAwake) {
@@ -282,8 +358,8 @@ struct WorklightPopover: View {
                         .foregroundColor(state.keepAwakeMode == .off ? .secondary : .accentColor)
                 }
                 .contentShape(Rectangle())
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
             }.buttonStyle(.plain)
             Divider()
             HStack(spacing: 12) {
@@ -300,8 +376,8 @@ struct WorklightPopover: View {
                 .accessibilityLabel("Settings")
                 Button("Quit", action: quit)
                     .foregroundColor(.primary)
-            }.buttonStyle(.borderless).padding(12)
-        }.frame(width: 340)
+            }.buttonStyle(.borderless).padding(.horizontal, 12).padding(.vertical, 10)
+        }.frame(width: 356)
     }
 }
 

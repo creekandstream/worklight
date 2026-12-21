@@ -42,6 +42,11 @@ public struct UsageRowEntry: Equatable {
     }
 }
 
+public enum UsageLayoutRow: Equatable {
+    case pair(left: UsageRowEntry, right: UsageRowEntry)
+    case single(UsageRowEntry)
+}
+
 public struct UsageSection: Equatable {
     public let title: String?
     public let rows: [UsageRowEntry]
@@ -49,6 +54,32 @@ public struct UsageSection: Equatable {
     public init(title: String?, rows: [UsageRowEntry]) {
         self.title = title
         self.rows = rows
+    }
+
+    public var layoutRows: [UsageLayoutRow] {
+        var result: [UsageLayoutRow] = []
+        var index = 0
+        while index < rows.count {
+            if index + 1 < rows.count {
+                let first = rows[index]
+                let second = rows[index + 1]
+                let firstKey = first.name.lowercased()
+                let secondKey = second.name.lowercased()
+                if firstKey == "5-hour" && secondKey == "weekly" {
+                    result.append(.pair(left: first, right: second))
+                    index += 2
+                    continue
+                }
+                if firstKey == "weekly" && secondKey == "5-hour" {
+                    result.append(.pair(left: second, right: first))
+                    index += 2
+                    continue
+                }
+            }
+            result.append(.single(rows[index]))
+            index += 1
+        }
+        return result
     }
 }
 
@@ -222,6 +253,23 @@ public func formatRelativeReset(resetsAt: Double, now: Double) -> String {
         return "Resets <1m"
     }
     return "Resets in \(formatRelativeDuration(delta))"
+}
+
+public func compactWindowLabel(_ label: String) -> String {
+    switch label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "5-hour": return "5h"
+    case "weekly": return "Wk"
+    case "daily": return "Day"
+    case "monthly": return "Mo"
+    default: return label
+    }
+}
+
+public func formatCompactResetTimestamp(_ resetsAt: Double, now: Double, timeZone: TimeZone = .current) -> String {
+    let raw = formatResetTimestamp(resetsAt, now: now, timeZone: timeZone)
+    return raw
+        .replacingOccurrences(of: " AM", with: "a")
+        .replacingOccurrences(of: " PM", with: "p")
 }
 
 public func formatResetTimestamp(_ resetsAt: Double, now: Double, timeZone: TimeZone = .current) -> String {

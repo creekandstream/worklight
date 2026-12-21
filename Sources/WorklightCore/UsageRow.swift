@@ -70,4 +70,20 @@ public struct UsageRow: Equatable {
         }
         return text
     }
+
+    public func compactResetText(now: Double, timeZone: TimeZone = .current) -> String {
+        if let resetsAt = resetsAt, resetsAt > now {
+            return formatCompactResetTimestamp(resetsAt, now: now, timeZone: timeZone)
+        }
+        if text.isEmpty && remaining == 100 {
+            return "Full"
+        }
+        return text
+    }
+
+    public var fullTooltip: String {
+        if let tooltip = tooltip, !tooltip.isEmpty { return tooltip }
+        if resetsAt != nil, !text.isEmpty { return text }
+        return ""
+    }
 }

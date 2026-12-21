@@ -282,3 +282,60 @@ func checkResetCreditsAndRelativeCountdowns() throws {
     let settings = Settings(defaults: defaults)
     try check(settings.providerStatusEnabled, "provider status defaults to ON")
 }
+
+func checkCompactUsageLayoutAndFormatting() throws {
+    let utc = TimeZone(secondsFromGMT: 0)!
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = utc
+    // 2026-12-19 15:30:00 UTC (Saturday)
+    let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 15, minute: 30))!.timeIntervalSince1970
+    let sameDayReset = calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 19, minute: 38))!.timeIntervalSince1970
+    let sameDayMorning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 4, minute: 38))!.timeIntervalSince1970
+    let nextWeekReset = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 4, minute: 20))!.timeIntervalSince1970
+
+    // Compact window labels
+    try check(compactWindowLabel("5-hour") == "5h", "5-hour compacts to 5h")
+    try check(compactWindowLabel("Weekly") == "Wk", "Weekly compacts to Wk")
+    try check(compactWindowLabel("Daily") == "Day", "Daily compacts to Day")
+    try check(compactWindowLabel("Monthly") == "Mo", "Monthly compacts to Mo")
+    try check(compactWindowLabel("Gemini 2.5 Pro") == "Gemini 2.5 Pro", "custom label preserved")
+
+    // Compact reset timestamps
+    try check(formatCompactResetTimestamp(sameDayReset, now: now, timeZone: utc) == "7:38p",
+              "same-day PM compact reset")
+    try check(formatCompactResetTimestamp(sameDayMorning, now: now, timeZone: utc) == "4:38a",
+              "same-day AM compact reset")
+    try check(formatCompactResetTimestamp(nextWeekReset, now: now, timeZone: utc) == "Thu 4:20a",
+              "other-day compact reset")
+
+    // UsageRow compactResetText and fullTooltip
+    let activeRow = UsageRow(text: "resets 7:38 PM", remaining: 82, resetsAt: sameDayReset)
+    try check(activeRow.compactResetText(now: now, timeZone: utc) == "7:38p", "active row uses compact reset")
+    try check(activeRow.fullTooltip == "resets 7:38 PM", "active row preserves full reset in tooltip")
+
+    let fullUntouched = UsageRow(text: "", remaining: 100)
+    try check(fullUntouched.compactResetText(now: now, timeZone: utc) == "Full", "untouched 100% pool shows Full")
+
+    let explicitFull = UsageRow(text: "Full", remaining: 100, tooltip: "Untouched pool")
+    try check(explicitFull.compactResetText(now: now, timeZone: utc) == "Full", "explicit Full preserved")
+    try check(explicitFull.fullTooltip == "Untouched pool", "explicit tooltip preserved")
+
+    // UsageSection.layoutRows pairs 5-hour + Weekly side-by-side and leaves single windows unsplit
+    let fiveHourEntry = UsageRowEntry(name: "5-hour", row: activeRow)
+    let weeklyEntry = UsageRowEntry(name: "Weekly", row: UsageRow(text: "resets Thu 4:20 AM", remaining: 64, resetsAt: nextWeekReset))
+    let detailEntry = UsageRowEntry(name: "Plan", row: UsageRow(text: "Plus"))
+    let pairedSection = UsageSection(title: "Gemini", rows: [fiveHourEntry, weeklyEntry, detailEntry])
+    try check(pairedSection.layoutRows == [
+        .pair(left: fiveHourEntry, right: weeklyEntry),
+        .single(detailEntry),
+    ], "5-hour and Weekly pair side-by-side while trailing detail stays single")
+
+    let reversedSection = UsageSection(title: nil, rows: [weeklyEntry, fiveHourEntry])
+    try check(reversedSection.layoutRows == [
+        .pair(left: fiveHourEntry, right: weeklyEntry),
+    ], "Weekly then 5-hour still orders 5-hour on left and Weekly on right")
+
+    let grokEntry = UsageRowEntry(name: "Daily", row: activeRow)
+    let singleSection = UsageSection(title: nil, rows: [grokEntry])
+    try check(singleSection.layoutRows == [.single(grokEntry)], "single-window provider stays single row")
+}

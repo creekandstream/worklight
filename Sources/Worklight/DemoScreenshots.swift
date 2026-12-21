@@ -322,7 +322,7 @@ func writeDemoScreenshots(in directory: URL) throws {
         }
         let popoverRep = try renderSwiftUIView(
             popoverView,
-            width: 340,
+            width: 356,
             appearance: appearance,
             dark: mode.dark,
             scale: 2

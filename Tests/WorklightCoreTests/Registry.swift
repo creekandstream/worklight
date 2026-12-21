@@ -37,6 +37,7 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "provider binary discovery and poll backoff policy", run: checkBinaryLocatorAndPollBackoff),
     RegisteredCheck(name: "provider statuspage and Google Cloud incident parsing", run: checkProviderStatusParsing),
     RegisteredCheck(name: "limit reset credits parsing and relative reset countdowns", run: checkResetCreditsAndRelativeCountdowns),
+    RegisteredCheck(name: "compact usage formatting and 2-column paired window layout", run: checkCompactUsageLayoutAndFormatting),
     RegisteredCheck(name: "git branch resolution for normal, worktree, and detached HEAD", run: checkGitBranchResolution),
     RegisteredCheck(name: "task summary sanitization, truncation, and queue file extraction", run: checkTaskSummarySanitization),
     RegisteredCheck(name: "Done relative time formatting and (project, provider) deduplication", run: checkDoneRelativeTimeAndDedupe),
