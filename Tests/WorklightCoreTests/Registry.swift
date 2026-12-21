@@ -40,6 +40,7 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "compact usage formatting and 2-column paired window layout", run: checkCompactUsageLayoutAndFormatting),
     RegisteredCheck(name: "git branch resolution for normal, worktree, and detached HEAD", run: checkGitBranchResolution),
     RegisteredCheck(name: "task summary sanitization, truncation, and queue file extraction", run: checkTaskSummarySanitization),
+    RegisteredCheck(name: "task summary priority resolution, branch fallback, and Done receipt persistence", run: checkTaskSummaryResolutionAndPersistence),
     RegisteredCheck(name: "Done relative time formatting and (project, provider) deduplication", run: checkDoneRelativeTimeAndDedupe),
     RegisteredCheck(name: "Needs you reason extraction and safe fallback", run: checkNeedsYouReasonExtraction),
     RegisteredCheck(name: "row click target resolution for interactive app, log tail, project dir, and non-clickable rows", run: checkRowClickTargetResolution),

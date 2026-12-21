@@ -23,7 +23,7 @@ func makeDemoFixture() -> DemoFixture {
         Signal(.antigravity, "demo-agy", "site-demo", .start, now - 42,
                branch: "feat/hero", task: "Refine landing hero layout and typography", pool: "Claude"),
         Signal(.grok, "demo-grok", "api-worker", .completed, now - 180,
-               branch: "fix/retry"),
+               branch: "fix/retry", task: "Fix exponential backoff on 429 retry responses"),
         Signal(.bot, "demo-bot", "Grok Bot", .presence, now - 5),
     ]
     for signal in signals {

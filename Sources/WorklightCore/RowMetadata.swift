@@ -96,8 +96,118 @@ public func sanitizeTaskSummary(_ raw: String?, maxLength: Int = 48) -> String? 
     return prefix.isEmpty ? nil : prefix + "…"
 }
 
+/// Returns true when a prompt/title string is just a generic queue runner wrapper
+/// (e.g. `Do TASK-queue-75660.md...`) rather than a meaningful task description.
+public func isGenericTaskQueueWrapper(_ raw: String) -> Bool {
+    let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return lower.hasPrefix("do task-queue-")
+        || lower.hasPrefix("run task-queue-")
+        || lower.hasPrefix("execute task-queue-")
+        || lower.hasPrefix("task-queue-")
+}
+
+private func stripSurroundingQuotes(_ value: String) -> String {
+    let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard trimmed.count >= 2 else { return trimmed }
+    if (trimmed.hasPrefix("\"") && trimmed.hasSuffix("\""))
+        || (trimmed.hasPrefix("'") && trimmed.hasSuffix("'")) {
+        return String(trimmed.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return trimmed
+}
+
+private func parseMarkdownBrief(_ text: String, maxLength: Int) -> (dir: String?, summary: String?) {
+    let lines = text.components(separatedBy: .newlines)
+    var bodyStart = 0
+    var frontmatterDir: String?
+    var frontmatterMessage: String?
+
+    if let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" {
+        if let closeIdx = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) {
+            for line in lines[1..<closeIdx] {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard let colon = trimmed.firstIndex(of: ":") else { continue }
+                let key = trimmed[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = stripSurroundingQuotes(String(trimmed[trimmed.index(after: colon)...]))
+                guard !value.isEmpty else { continue }
+                if key == "dir" {
+                    frontmatterDir = value
+                } else if key == "message" {
+                    frontmatterMessage = value
+                }
+            }
+            bodyStart = closeIdx + 1
+        }
+    }
+
+    if let message = frontmatterMessage, let summary = sanitizeTaskSummary(message, maxLength: maxLength) {
+        return (frontmatterDir, summary)
+    }
+
+    let bodyLines = lines.dropFirst(bodyStart)
+    if let goalIdx = bodyLines.firstIndex(where: {
+        let lower = $0.trimmingCharacters(in: .whitespaces).lowercased()
+        return lower == "## goal" || lower == "# goal"
+    }) {
+        for line in bodyLines[bodyLines.index(after: goalIdx)...] {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+            if trimmed.hasPrefix("#") { break }
+            if let summary = sanitizeTaskSummary(trimmed, maxLength: maxLength) {
+                return (frontmatterDir, summary)
+            }
+        }
+    }
+
+    for line in bodyLines {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty || trimmed.lowercased().hasPrefix("queued by:") || trimmed == "---" { continue }
+        if let summary = sanitizeTaskSummary(trimmed, maxLength: maxLength) {
+            return (frontmatterDir, summary)
+        }
+    }
+    return (frontmatterDir, nil)
+}
+
+private func canonicalPath(_ raw: String) -> String {
+    let expanded: String
+    if raw == "~" {
+        expanded = FileManager.default.homeDirectoryForCurrentUser.path
+    } else if raw.hasPrefix("~/") {
+        expanded = FileManager.default.homeDirectoryForCurrentUser.path + String(raw.dropFirst())
+    } else {
+        expanded = raw
+    }
+    return URL(fileURLWithPath: expanded).standardizedFileURL.path
+}
+
+private func extractRunningQueueSummary(for cwd: String, in runningDirectory: URL, maxLength: Int) -> String? {
+    let targetPath = canonicalPath(cwd)
+    guard let entries = try? FileManager.default.contentsOfDirectory(
+        at: runningDirectory,
+        includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
+        options: [.skipsHiddenFiles]
+    ) else { return nil }
+    let candidates = entries.filter { $0.pathExtension.lowercased() == "md" }.sorted { lhs, rhs in
+        let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        if lDate != rDate { return lDate > rDate }
+        return lhs.lastPathComponent > rhs.lastPathComponent
+    }
+    for file in candidates {
+        guard let text = readSmallUTF8(file, limit: 8192) else { continue }
+        let parsed = parseMarkdownBrief(text, maxLength: maxLength)
+        guard let dir = parsed.dir, let summary = parsed.summary else { continue }
+        let briefPath = canonicalPath(dir)
+        if targetPath == briefPath || targetPath.hasPrefix(briefPath + "/") {
+            return summary
+        }
+    }
+    return nil
+}
+
 /// Extracts a short 1-line summary from the most recent `TASK-queue-*.md` in `cwd`, if present.
-public func extractTaskQueueSummary(in cwd: String?) -> String? {
+public func extractTaskQueueSummary(in cwd: String?, maxLength: Int = 48) -> String? {
     guard let cwd = cwd, !cwd.isEmpty else { return nil }
     let dir = URL(fileURLWithPath: cwd, isDirectory: true)
     guard let entries = try? FileManager.default.contentsOfDirectory(
@@ -114,21 +224,49 @@ public func extractTaskQueueSummary(in cwd: String?) -> String? {
         if lDate != rDate { return lDate > rDate }
         return lhs.lastPathComponent > rhs.lastPathComponent
     }
-    guard let file = candidates.first, let text = readSmallUTF8(file, limit: 4096) else { return nil }
-    let lines = text.components(separatedBy: .newlines)
-    if let goalIdx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).lowercased() == "## goal" }) {
-        for line in lines.dropFirst(goalIdx + 1) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { continue }
-            if trimmed.hasPrefix("##") { break }
-            if let summary = sanitizeTaskSummary(trimmed) { return summary }
+    guard let file = candidates.first, let text = readSmallUTF8(file, limit: 8192) else { return nil }
+    return parseMarkdownBrief(text, maxLength: maxLength).summary
+}
+
+/// Resolves a normalized task summary in priority order:
+/// 1. Matching queue brief in `runningQueueDirectory` (default `~/Code/queue/running/*.md` matching `dir:`)
+///    or `TASK-queue-*.md` in `cwd` (frontmatter `message:` or first line under `## Goal` / `# Goal`).
+/// 2. Non-empty hook/session metadata string (ignoring generic `Do TASK-queue-...` wrappers).
+/// 3. Non-`main`/`master` git branch name from `.git/HEAD`.
+public func resolveTaskSummary(
+    cwd: String?,
+    metadata: [String?] = [],
+    branch: String? = nil,
+    runningQueueDirectory: URL? = nil,
+    maxLength: Int = 240
+) -> String? {
+    if let cwd = cwd, !cwd.isEmpty {
+        let queueDir = runningQueueDirectory
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Code/queue/running", isDirectory: true)
+        if let summary = extractRunningQueueSummary(for: cwd, in: queueDir, maxLength: maxLength) {
+            return summary
+        }
+        if let summary = extractTaskQueueSummary(in: cwd, maxLength: maxLength) {
+            return summary
         }
     }
-    for line in lines {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty || trimmed.lowercased().hasPrefix("queued by:") || trimmed == "---" { continue }
-        if let summary = sanitizeTaskSummary(trimmed) { return summary }
+
+    for candidate in metadata {
+        guard let raw = candidate, let summary = sanitizeTaskSummary(raw, maxLength: maxLength) else { continue }
+        if !isGenericTaskQueueWrapper(summary) {
+            return summary
+        }
     }
+
+    let resolvedBranch = (branch?.isEmpty == false ? branch : nil) ?? resolveGitBranch(for: cwd)
+    if let branchName = resolvedBranch?.trimmingCharacters(in: .whitespacesAndNewlines),
+       !branchName.isEmpty {
+        let lower = branchName.lowercased()
+        if lower != "main" && lower != "master" {
+            return sanitizeTaskSummary(branchName, maxLength: maxLength)
+        }
+    }
+
     return nil
 }
 

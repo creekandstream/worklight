@@ -404,9 +404,10 @@ struct WorklightPopover: View {
                 if let task = row.task, !task.isEmpty {
                     Text(task)
                         .font(.system(size: 11))
-                        .foregroundColor(.primary.opacity(0.76))
+                        .foregroundColor(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .help(task)
                 }
                 HStack(spacing: 5) {
                     Circle()

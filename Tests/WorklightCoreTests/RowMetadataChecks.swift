@@ -131,3 +131,93 @@ func checkNeedsYouReasonExtraction() throws {
     try check(model.display(at: 105).rows.first?.waitReason == nil,
               "transition to working clears waitReason")
 }
+
+func checkTaskSummaryResolutionAndPersistence() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("worklight-summary-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+
+    let runningDir = root.appendingPathComponent("queue/running", isDirectory: true)
+    let repoA = root.appendingPathComponent("repo-a", isDirectory: true)
+    let repoB = root.appendingPathComponent("repo-b", isDirectory: true)
+    let repoMain = root.appendingPathComponent("repo-main", isDirectory: true)
+    let repoFeature = root.appendingPathComponent("repo-feature", isDirectory: true)
+    for dir in [runningDir, repoA, repoB, repoMain, repoFeature] {
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    // 1. Running queue brief frontmatter `message:` (stripping quotes) takes priority over generic wrapper metadata
+    let briefA = runningDir.appendingPathComponent("job-101.md")
+    try Data("""
+    ---
+    dir: "\(repoA.path)"
+    message: "Show concise task summary on active and recent Worklight rows"
+    ---
+    ## Goal
+    Fallback goal text that should not be used when message is present.
+    """.utf8).write(to: briefA)
+    let resolvedA = resolveTaskSummary(
+        cwd: repoA.path,
+        metadata: ["Do TASK-queue-101.md. Stay on the current branch."],
+        runningQueueDirectory: runningDir
+    )
+    try check(resolvedA == "Show concise task summary on active and recent Worklight rows",
+              "running queue brief frontmatter message is extracted with quotes stripped")
+
+    // 2. Running queue brief without `message:` falls back to first non-empty line under `## Goal` / `# Goal`
+    let briefB = runningDir.appendingPathComponent("job-102.md")
+    try Data("""
+    ---
+    dir: \(repoB.path)
+    ---
+    # Goal
+
+    Add hover tooltips for truncated task summaries in the popover.
+    """.utf8).write(to: briefB)
+    let resolvedB = resolveTaskSummary(cwd: repoB.path, runningQueueDirectory: runningDir)
+    try check(resolvedB == "Add hover tooltips for truncated task summaries in the popover.",
+              "running queue brief falls back to # Goal first line when message is absent")
+
+    // 3. Git branch fallback ignores main/master and uses feature branch when no brief or usable metadata exists
+    try fm.createDirectory(at: repoMain.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    try Data("ref: refs/heads/main\n".utf8).write(to: repoMain.appendingPathComponent(".git/HEAD"))
+    try check(resolveTaskSummary(cwd: repoMain.path, metadata: ["Do TASK-queue-999.md"], runningQueueDirectory: runningDir) == nil,
+              "main branch and generic TASK-queue wrapper resolve to nil")
+
+    try fm.createDirectory(at: repoFeature.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    try Data("ref: refs/heads/codex/popover-polish\n".utf8).write(to: repoFeature.appendingPathComponent(".git/HEAD"))
+    try check(resolveTaskSummary(cwd: repoFeature.path, metadata: ["Do TASK-queue-999.md"], runningQueueDirectory: runningDir) == "codex/popover-polish",
+              "non-main git branch is used as fallback task summary")
+
+    // Usable hook metadata is used when no queue brief matches
+    try check(resolveTaskSummary(cwd: repoFeature.path, metadata: ["Refactor usage card layout"], runningQueueDirectory: runningDir) == "Refactor usage card layout",
+              "non-generic hook metadata takes priority over git branch fallback")
+
+    // 4. Receipt persistence of task summary for finished (Done) rows
+    let home = root.appendingPathComponent("home", isDirectory: true)
+    let hooksDir = home.appendingPathComponent("Library/Caches/Worklight/hooks", isDirectory: true)
+    try fm.createDirectory(at: hooksDir, withIntermediateDirectories: true)
+    let now = Date().timeIntervalSince1970
+    let receipts: [Hook] = [
+        Hook(owner: nil, agent: .antigravity, id: "job-done-1", project: "worklight",
+             event: "PreInvocation", at: now - 30, noBackground: nil, desktop: false,
+             cwd: repoMain.path, branch: "codex/popover-polish",
+             task: "Persist task summary across Done receipts"),
+        Hook(owner: nil, agent: .antigravity, id: "job-done-1", project: "worklight",
+             event: "Stop", at: now - 5, noBackground: nil, desktop: false,
+             cwd: repoMain.path, branch: "codex/popover-polish",
+             task: "Persist task summary across Done receipts"),
+    ]
+    let receiptFile = hooksDir.appendingPathComponent(String(repeating: "a", count: 64) + ".json")
+    try JSONEncoder().encode(receipts).write(to: receiptFile)
+
+    let reader = Reader(home: home)
+    let signals = reader.scan(now: now)
+    var model = Model()
+    for signal in signals {
+        _ = model.apply(signal, now: now, notify: false)
+    }
+    let doneRow = model.display(at: now).rows.first(where: { $0.id == "job-done-1" })
+    try check(doneRow?.state == .done && doneRow?.task == "Persist task summary across Done receipts",
+              "Done row retains persisted task summary from hook receipts")
+}

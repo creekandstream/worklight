@@ -55,7 +55,7 @@ enum HookReceiver {
         if provider == .antigravity && owner == nil { return }
         let cwd = payload["cwd"] as? String
         let branch = resolveGitBranch(for: cwd)
-        let task = extractSafeTaskSummary(from: payload, cwd: cwd)
+        let task = extractSafeTaskSummary(from: payload, cwd: cwd, branch: branch)
         let waitReason: String?
         if event == "PermissionRequest" || event == "permission_prompt" || event == "AskQuestion" {
             let tool = (payload["tool_name"] as? String)
@@ -92,13 +92,10 @@ enum HookReceiver {
         return Array(parts.prefix(argc))
     }
 
-    private static func extractSafeTaskSummary(from payload: [String: Any], cwd: String?) -> String? {
-        for key in ["task_summary", "taskSummary", "task", "session_title", "sessionTitle", "title", "summary", "brief", "prompt"] {
-            if let value = payload[key] as? String, let summary = sanitizeTaskSummary(value) {
-                return summary
-            }
-        }
-        return extractTaskQueueSummary(in: cwd)
+    private static func extractSafeTaskSummary(from payload: [String: Any], cwd: String?, branch: String?) -> String? {
+        let keys = ["task_summary", "taskSummary", "task", "session_title", "sessionTitle", "title", "summary", "brief", "prompt"]
+        let metadata = keys.map { payload[$0] as? String }
+        return resolveTaskSummary(cwd: cwd, metadata: metadata, branch: branch)
     }
 
     private static func ancestry(_ provider: HookProvider) -> (host: String?, owner: Owner?) {
@@ -137,7 +134,16 @@ enum HookReceiver {
             let history = try HookFiles.read(url).map { try JSONDecoder().decode([Hook].self, from: $0) } ?? []
             if let last = history.last, receipt.at < last.at { return }
             let retained = history.suffix(31).filter { $0.at > receipt.at - 3600 }
-            try HookFiles.write(JSONEncoder().encode(retained + [receipt]), to: url)
+            let persistedTask = (receipt.task?.isEmpty == false)
+                ? receipt.task
+                : history.last(where: { $0.task?.isEmpty == false })?.task
+            let persistedReceipt = Hook(
+                owner: receipt.owner, agent: receipt.agent, id: receipt.id, project: receipt.project,
+                event: receipt.event, at: receipt.at, noBackground: receipt.noBackground,
+                desktop: receipt.desktop, cwd: receipt.cwd, branch: receipt.branch,
+                task: persistedTask, waitReason: receipt.waitReason, pool: receipt.pool
+            )
+            try HookFiles.write(JSONEncoder().encode(retained + [persistedReceipt]), to: url)
             let files = FileManager.default
             for file in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) {
                 if file.lastPathComponent.range(of: #"\A[a-f0-9]{64}\.json\z"#, options: .regularExpression) != nil,

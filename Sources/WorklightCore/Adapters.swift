@@ -127,7 +127,7 @@ public struct CodexAdapter: Adapter {
                 c.project = basename(p.cwd)
                 c.cwd = p.cwd
                 c.branch = resolveGitBranch(for: p.cwd)
-                c.task = sanitizeTaskSummary(p.title ?? p.summary ?? p.task) ?? extractTaskQueueSummary(in: p.cwd)
+                c.task = resolveTaskSummary(cwd: p.cwd, metadata: [p.title, p.summary, p.task], branch: c.branch)
                 c.desktop = p.desktop
                 return nil
             }
@@ -135,10 +135,10 @@ public struct CodexAdapter: Adapter {
             if p.type == "task_started" {
                 c.turnActive = true
                 c.turn = p.turn_id
-                if let summary = sanitizeTaskSummary(p.title ?? p.summary ?? p.task ?? p.prompt) {
+                if let branch = resolveGitBranch(for: c.cwd) { c.branch = branch }
+                if let summary = resolveTaskSummary(cwd: c.cwd, metadata: [p.title, p.summary, p.task, p.prompt], branch: c.branch) {
                     c.task = summary
                 }
-                if let branch = resolveGitBranch(for: c.cwd) { c.branch = branch }
                 return signal(c, .start, at)
             }
             guard p.turn_id == nil || c.turn == nil || p.turn_id == c.turn else { return nil }
@@ -206,8 +206,8 @@ public struct GrokBuildAdapter: Adapter {
             case "turn_started":
                 c.pendingTool = nil; c.permissionPhase = false; c.ambiguous = false
                 c.turn = r.turn_number.map(String.init)
-                if let summary = sanitizeTaskSummary(r.title ?? r.summary ?? r.task) { c.task = summary }
                 if let branch = resolveGitBranch(for: c.cwd) { c.branch = branch }
+                if let summary = resolveTaskSummary(cwd: c.cwd, metadata: [r.title, r.summary, r.task], branch: c.branch) { c.task = summary }
                 return signal(c, .start, at)
             case "turn_ended":
                 guard r.turn_number == nil || r.turn_number.map(String.init) == c.turn else { return nil }

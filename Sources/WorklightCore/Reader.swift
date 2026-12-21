@@ -126,9 +126,10 @@ public final class Reader {
             } else if context.branch == nil, let branch = resolveGitBranch(for: context.cwd) {
                 context.branch = branch
             }
-            if let task = sanitizeTaskSummary(h.task) {
+            if let task = sanitizeTaskSummary(h.task, maxLength: 240), !isGenericTaskQueueWrapper(task) {
                 context.task = task
-            } else if context.task == nil, let task = extractTaskQueueSummary(in: context.cwd) {
+            } else if context.task == nil,
+                      let task = resolveTaskSummary(cwd: context.cwd, branch: context.branch) {
                 context.task = task
             }
             // Replay the bounded prefix to reconstruct a pending Stop without alerting twice.
@@ -160,8 +161,11 @@ public final class Reader {
                 cursor.context.id = info.id; cursor.context.project = basename(info.cwd)
                 cursor.context.cwd = info.cwd
                 cursor.context.branch = resolveGitBranch(for: info.cwd)
-                cursor.context.task = sanitizeTaskSummary(info.title ?? info.summary ?? info.task)
-                    ?? extractTaskQueueSummary(in: info.cwd)
+                cursor.context.task = resolveTaskSummary(
+                    cwd: info.cwd,
+                    metadata: [info.title, info.summary, info.task],
+                    branch: cursor.context.branch
+                )
             }
             cursors[url] = cursor
         }
