@@ -124,9 +124,15 @@ public struct StatusButtonValues {
             : nil
         let white = GlyphRendering.colored(StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1))
         pills = display.pills.enumerated().map { index, pill in
-            let marks = index == 0 ? pill.agents.map {
-                GlyphKey(agent: $0, frame: pill.state == .working ? frame : 0, rendering: white)
-            } : []
+            let markFrame = pill.state == .working ? frame : 0
+            let marks: [GlyphKey]
+            if index > 0 || pill.agents.isEmpty {
+                marks = []
+            } else if pill.agents.count > 1 {
+                marks = [GlyphKey(agent: nil, frame: markFrame, rendering: white)]
+            } else {
+                marks = [GlyphKey(agent: pill.agents[0], frame: markFrame, rendering: white)]
+            }
             return Pill(title: pill.title, color: color(pill.state), marks: marks)
         }
     }

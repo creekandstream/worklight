@@ -126,6 +126,27 @@ private func drawIdleGlyph(dark: Bool, highContrast: Bool) {
     NSBezierPath(roundedRect: rect(2.5, 17.5, 7, 2.5), xRadius: 0.75, yRadius: 0.75).fill()
 }
 
+private func drawPillBulb(in ink: NSColor, side: CGFloat) {
+    // The idle lamp geometry in solid ink, scaled to fit the square and centered.
+    let scale = side / idleSize.height
+    let cg = NSGraphicsContext.current?.cgContext
+    cg?.translateBy(x: (side - idleSize.width * scale) / 2, y: 0)
+    cg?.scaleBy(x: scale, y: scale)
+    func rect(_ x: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat) -> NSRect {
+        NSRect(x: x, y: idleSize.height - top - height, width: width, height: height)
+    }
+    let cage = rect(0, 0, idleSize.width, 16.5)
+    let stroke: CGFloat = 1.5
+    let outline = NSBezierPath(roundedRect: cage, xRadius: 4.3, yRadius: 4.3)
+    outline.appendRoundedRect(cage.insetBy(dx: stroke, dy: stroke), xRadius: 4.3 - stroke, yRadius: 4.3 - stroke)
+    outline.windingRule = .evenOdd
+    ink.setFill()
+    outline.fill()
+    rect(4.5, 6, 3, 6.5).fill()
+    rect(5.5, 12.5, 1, 4).fill()
+    NSBezierPath(roundedRect: rect(2.5, 17.5, 7, 2.5), xRadius: 0.75, yRadius: 0.75).fill()
+}
+
 extension StatusRGBA {
     var appKitColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
 }
@@ -187,7 +208,8 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
     }
     let badge = key.highContrast && key.agent != nil
     let providerSize = NSSize(width: glyphSide, height: glyphSide)
-    let size = key.agent == nil ? idleSize : badge ? NSSize(width: 22, height: 16) : providerSize
+    let pillBulb = key.agent == nil && key.rendering.color != nil && !key.highContrast
+    let size = pillBulb ? NSSize(width: 16, height: 16) : key.agent == nil ? idleSize : badge ? NSSize(width: 22, height: 16) : providerSize
     let image = NSImage(size: size)
     image.isTemplate = key.highContrast || (key.agent != nil && key.rendering == .template)
     let glyph = provider == nil ? key.agent.map(Glyph.init) : nil
@@ -224,6 +246,8 @@ func renderGlyph(_ key: GlyphKey) -> NSImage {
             cg.setBlendMode(.sourceIn)
             cg.setFillColor(ink.cgColor)
             cg.fill(markBounds)
+        } else if pillBulb {
+            drawPillBulb(in: ink, side: size.height)
         } else if key.agent == nil {
             drawIdleGlyph(dark: key.appearanceName == NSAppearance.Name.darkAqua.rawValue,
                           highContrast: key.highContrast)
