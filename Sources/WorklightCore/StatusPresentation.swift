@@ -104,11 +104,84 @@ public struct StatusButtonChanges: OptionSet {
     public static let accessibilityLabel = Self(rawValue: 1 << 1)
 }
 
+public struct ProviderCycle: Equatable {
+    public static let holdDuration: TimeInterval = 2.75
+    public static let fadeDuration: TimeInterval = 0.35
+
+    public private(set) var providers: [Agent] = []
+    public private(set) var currentIndex: Int = 0
+    public private(set) var previousAgent: Agent?
+    public private(set) var transitionProgress: CGFloat = 1
+
+    public init() {}
+
+    public var shouldCycle: Bool { providers.count > 1 }
+    public var currentAgent: Agent? { providers.isEmpty ? nil : providers[currentIndex] }
+    public var isTransitioning: Bool { previousAgent != nil && transitionProgress < 1 }
+
+    public mutating func update(providers: [Agent]) {
+        guard providers != self.providers else { return }
+        let preserved = currentAgent
+        self.providers = providers
+        if providers.count <= 1 {
+            currentIndex = 0
+        } else if let preserved, let index = providers.firstIndex(of: preserved) {
+            currentIndex = index
+        } else {
+            currentIndex = 0
+        }
+        previousAgent = nil
+        transitionProgress = 1
+    }
+
+    public mutating func advance(reduceMotion: Bool) {
+        guard providers.count > 1 else {
+            previousAgent = nil
+            transitionProgress = 1
+            return
+        }
+        let outgoing = providers[currentIndex]
+        currentIndex = (currentIndex + 1) % providers.count
+        if reduceMotion {
+            previousAgent = nil
+            transitionProgress = 1
+        } else {
+            previousAgent = outgoing
+            transitionProgress = 0
+        }
+    }
+
+    public mutating func setTransitionProgress(_ progress: CGFloat) {
+        guard previousAgent != nil else {
+            transitionProgress = 1
+            return
+        }
+        let clamped = min(max(progress, 0), 1)
+        if clamped >= 1 {
+            previousAgent = nil
+            transitionProgress = 1
+        } else {
+            transitionProgress = clamped
+        }
+    }
+}
+
 public struct StatusButtonValues {
     public struct Pill: Equatable {
         public let title: String
         public let color: StatusRGBA?
         public let marks: [GlyphKey]
+        public let crossFadeFrom: GlyphKey?
+        public let crossFadeProgress: CGFloat
+
+        public init(title: String, color: StatusRGBA?, marks: [GlyphKey],
+                    crossFadeFrom: GlyphKey? = nil, crossFadeProgress: CGFloat = 1) {
+            self.title = title
+            self.color = color
+            self.marks = marks
+            self.crossFadeFrom = crossFadeFrom
+            self.crossFadeProgress = crossFadeProgress
+        }
     }
 
     public let idleGlyph: GlyphKey?
@@ -118,7 +191,8 @@ public struct StatusButtonValues {
     }
 
     public init(display: Display, frame: Int = 0, highContrast: Bool = false,
-                idleAppearanceName: String? = nil, color: (State) -> StatusRGBA?) {
+                idleAppearanceName: String? = nil, providerCycle: ProviderCycle? = nil,
+                color: (State) -> StatusRGBA?) {
         idleGlyph = display.pills.isEmpty
             ? GlyphKey(agent: nil, highContrast: highContrast, appearanceName: highContrast ? nil : idleAppearanceName)
             : nil
@@ -126,14 +200,27 @@ public struct StatusButtonValues {
         pills = display.pills.enumerated().map { index, pill in
             let markFrame = pill.state == .working ? frame : 0
             let marks: [GlyphKey]
+            var crossFadeFrom: GlyphKey?
+            var crossFadeProgress: CGFloat = 1
             if index > 0 || pill.agents.isEmpty {
                 marks = []
             } else if pill.agents.count > 1 {
-                marks = [GlyphKey(agent: nil, frame: markFrame, rendering: white)]
+                let activeAgent: Agent
+                if let cycle = providerCycle, cycle.providers == pill.agents, let current = cycle.currentAgent {
+                    activeAgent = current
+                    if let outgoing = cycle.previousAgent, cycle.transitionProgress < 1 {
+                        crossFadeFrom = GlyphKey(agent: outgoing, frame: markFrame, rendering: white)
+                        crossFadeProgress = cycle.transitionProgress
+                    }
+                } else {
+                    activeAgent = pill.agents[0]
+                }
+                marks = [GlyphKey(agent: activeAgent, frame: markFrame, rendering: white)]
             } else {
                 marks = [GlyphKey(agent: pill.agents[0], frame: markFrame, rendering: white)]
             }
-            return Pill(title: pill.title, color: color(pill.state), marks: marks)
+            return Pill(title: pill.title, color: color(pill.state), marks: marks,
+                        crossFadeFrom: crossFadeFrom, crossFadeProgress: crossFadeProgress)
         }
     }
 

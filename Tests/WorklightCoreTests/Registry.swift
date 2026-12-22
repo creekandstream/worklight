@@ -21,6 +21,7 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "state transitions, priority, timing, TTL and alert policy", run: Checks.model),
     RegisteredCheck(name: "exited, reused, live, unknown and missing owners, and preserved Done rows", run: Checks.processOwners),
     RegisteredCheck(name: "Done acknowledgement, split pill counts and provider mark order", run: Checks.statusPills),
+    RegisteredCheck(name: "multi-provider pill logo cycling, single-provider stability, and reduce motion", run: checkProviderCycle),
     RegisteredCheck(name: "evidence and fallback for seven adapters", run: Checks.adapters),
     RegisteredCheck(name: "current Codex usage row", run: checkCurrentUsageRow),
     RegisteredCheck(name: "reset Codex usage row", run: checkResetUsageRow),

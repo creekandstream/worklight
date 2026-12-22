@@ -38,6 +38,10 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     private var quotaAlerts = QuotaAlertTracker()
     private var enabledProviders = Set<UsageProvider>()
     private var animation: Timer?, frame = 0
+    private var providerCycle = ProviderCycle()
+    private var providerCycleTimer: Timer?
+    private var providerFadeTimer: Timer?
+    private var providerFadeStartedAt: TimeInterval?
     private var doneSeenAt: Double?
     private var menuTimer: Timer?
     private var globalEventMonitor: Any?
@@ -125,6 +129,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
     func applicationWillTerminate(_ notification: Notification) {
         closePanel()
+        stopProviderCycling()
         if let localEventMonitor = localEventMonitor { NSEvent.removeMonitor(localEventMonitor) }
         keepAwake.update(mode: .off, working: false, now: ProcessInfo.processInfo.systemUptime, quit: true)
     }
@@ -185,11 +190,13 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
             }
             t.tolerance = 0.04; RunLoop.main.add(t, forMode: .common); animation = t
         } else if !moving { animation?.invalidate(); animation = nil; frame = 0 }
+        updateProviderCycling(for: display.pills.first?.agents ?? [])
         var values: StatusButtonValues?
         button.effectiveAppearance.performAsCurrentDrawingAppearance {
             values = StatusButtonValues(display: display, frame: frame,
                                         highContrast: settings.defaults.bool(forKey: "highContrast"),
-                                        idleAppearanceName: idleAppearanceName(button.effectiveAppearance)) {
+                                        idleAppearanceName: idleAppearanceName(button.effectiveAppearance),
+                                        providerCycle: providerCycle) {
                 settings.statusTint(for: $0)?.statusRGBA
             }
         }
@@ -211,6 +218,76 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         appliedQuota = quota
         if updateMenu { positionPanel() }
     }
+    private func updateProviderCycling(for providers: [Agent]) {
+        let previousProviders = providerCycle.providers
+        providerCycle.update(providers: providers)
+        if !providerCycle.shouldCycle {
+            stopProviderCycling()
+            return
+        }
+        if previousProviders != providers {
+            stopProviderFade()
+        }
+        if providerCycleTimer == nil {
+            let timer = Timer(timeInterval: ProviderCycle.holdDuration, repeats: true) { [weak self] _ in
+                self?.advanceProviderCycle()
+            }
+            timer.tolerance = 0.1
+            RunLoop.main.add(timer, forMode: .common)
+            providerCycleTimer = timer
+        }
+    }
+
+    private func advanceProviderCycle() {
+        guard providerCycle.shouldCycle else {
+            stopProviderCycling()
+            return
+        }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        providerCycle.advance(reduceMotion: reduceMotion)
+        if reduceMotion {
+            stopProviderFade()
+            refresh()
+        } else {
+            startProviderFade()
+        }
+    }
+
+    private func startProviderFade() {
+        stopProviderFade()
+        providerFadeStartedAt = ProcessInfo.processInfo.systemUptime
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            guard let startedAt = self.providerFadeStartedAt else {
+                self.stopProviderFade()
+                return
+            }
+            let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+            let progress = CGFloat(elapsed / ProviderCycle.fadeDuration)
+            self.providerCycle.setTransitionProgress(progress)
+            if !self.providerCycle.isTransitioning {
+                self.stopProviderFade()
+            }
+            self.refresh()
+        }
+        timer.tolerance = 0.005
+        RunLoop.main.add(timer, forMode: .common)
+        providerFadeTimer = timer
+        refresh()
+    }
+
+    private func stopProviderFade() {
+        providerFadeTimer?.invalidate()
+        providerFadeTimer = nil
+        providerFadeStartedAt = nil
+    }
+
+    private func stopProviderCycling() {
+        providerCycleTimer?.invalidate()
+        providerCycleTimer = nil
+        stopProviderFade()
+    }
+
     private func settingsChanged() {
         let providers = settings.enabledProviders
         for provider in enabledProviders.subtracting(providers) {

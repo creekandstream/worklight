@@ -168,8 +168,9 @@ func renderStatusImage(_ values: StatusButtonValues, glyph: (GlyphKey) -> NSImag
     let padding: CGFloat = 7
     let markPadding: CGFloat = 4
     var width: CGFloat = 0
-    let pills = values.pills.map { value -> (rect: NSRect, marks: [NSImage], text: NSAttributedString, textX: CGFloat, color: NSColor) in
+    let pills = values.pills.map { value -> (rect: NSRect, marks: [NSImage], crossFadeFrom: NSImage?, crossFadeProgress: CGFloat, text: NSAttributedString, textX: CGFloat, color: NSColor) in
         let marks = value.marks.map(glyph)
+        let crossFadeFrom = value.crossFadeFrom.map(glyph)
         let text = NSAttributedString(string: value.title, attributes: [
             .font: NSFont.menuBarFont(ofSize: 0),
             .foregroundColor: NSColor.white
@@ -178,11 +179,11 @@ func renderStatusImage(_ values: StatusButtonValues, glyph: (GlyphKey) -> NSImag
         let pillWidth = ceil(textX + text.size().width + padding)
         let rect = NSRect(x: width, y: 0, width: pillWidth, height: pillHeight)
         width += pillWidth + pillGap
-        return (rect, marks, text, textX, value.color?.appKitColor ?? .secondaryLabelColor)
+        return (rect, marks, crossFadeFrom, value.crossFadeProgress, text, textX, value.color?.appKitColor ?? .secondaryLabelColor)
     }
     let size = NSSize(width: width - pillGap, height: pillHeight)
     return NSImage(size: size, flipped: false) { bounds in
-        for (rect, marks, text, textX, color) in pills {
+        for (rect, marks, crossFadeFrom, crossFadeProgress, text, textX, color) in pills {
             let rect = rect.offsetBy(dx: bounds.minX, dy: bounds.minY)
             let pill = NSBezierPath(roundedRect: rect.insetBy(dx: 0.25, dy: 0.25), xRadius: 9, yRadius: 9)
             color.setFill()
@@ -192,8 +193,15 @@ func renderStatusImage(_ values: StatusButtonValues, glyph: (GlyphKey) -> NSImag
             pill.stroke()
             for (index, mark) in marks.enumerated() {
                 let x = rect.minX + markPadding + CGFloat(index) * (markSide + markGap)
-                mark.draw(in: NSRect(x: x, y: rect.midY - markSide / 2, width: markSide, height: markSide),
-                          from: .zero, operation: .sourceOver, fraction: 1)
+                let markRect = NSRect(x: x, y: rect.midY - markSide / 2, width: markSide, height: markSide)
+                if index == 0, let outgoing = crossFadeFrom, crossFadeProgress < 1 {
+                    let t = min(max(crossFadeProgress, 0), 1)
+                    let eased = t * t * (3 - 2 * t)
+                    outgoing.draw(in: markRect, from: .zero, operation: .sourceOver, fraction: 1 - eased)
+                    mark.draw(in: markRect, from: .zero, operation: .sourceOver, fraction: eased)
+                } else {
+                    mark.draw(in: markRect, from: .zero, operation: .sourceOver, fraction: 1)
+                }
             }
             text.draw(at: NSPoint(x: rect.minX + textX, y: rect.midY - text.size().height / 2))
         }

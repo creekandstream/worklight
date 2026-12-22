@@ -67,11 +67,11 @@ struct Checks {
                   "opening the menu removes only the Done pill")
         let splitValues = StatusButtonValues(display: split) { _ in nil }
         try check(splitValues.accessibilityLabel == "2 running, 1 done" &&
-                  splitValues.pills.map { $0.marks.map(\.agent) } == [[nil], []],
-                  "the split item labels both pills and shows one bulb mark only in the first")
+                  splitValues.pills.map { $0.marks.map(\.agent) } == [[.codex], []],
+                  "the split item labels both pills and shows one provider mark only in the first")
         let multiMark = splitValues.pills[0].marks[0]
-        try check(multiMark.agent == nil && multiMark.rendering == .colored(StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1)),
-                  "a multi-agent pill has one white bulb mark")
+        try check(multiMark.agent == .codex && multiMark.rendering == .colored(StatusRGBA(red: 1, green: 1, blue: 1, alpha: 1)),
+                  "a multi-agent pill has one white active provider mark")
 
         apply(.claude, .approval, at: 14, id: "review")
         _ = model.apply(Signal(.grok, "second", "", .cancelled, 14), now: 14, notify: false)
