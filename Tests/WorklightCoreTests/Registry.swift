@@ -46,6 +46,7 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "Done relative time formatting and (project, provider) deduplication", run: checkDoneRelativeTimeAndDedupe),
     RegisteredCheck(name: "Needs you reason extraction and safe fallback", run: checkNeedsYouReasonExtraction),
     RegisteredCheck(name: "row click target resolution for interactive app, log tail, project dir, and non-clickable rows", run: checkRowClickTargetResolution),
+    RegisteredCheck(name: "Terminal launch AppleScript avoids spare blank window and focuses target window", run: checkTerminalLaunchScript),
     RegisteredCheck(name: "Control Center popover partitioning, duplicate suffix suppression, header metadata, awake segments, and quota tones", run: checkPopoverControlCenterPresentation),
     RegisteredCheck(name: "popover outside-click hit testing and dismissal timestamp guard", run: checkPopoverDismissal),
     RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),

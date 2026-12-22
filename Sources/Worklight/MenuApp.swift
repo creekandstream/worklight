@@ -316,14 +316,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
     }
 
     private func openTerminalRunningCommand(_ command: String) {
-        let script = """
-        on run argv
-            tell application "Terminal"
-                activate
-                do script (item 1 of argv)
-            end tell
-        end run
-        """
+        let script = terminalRunCommandScript()
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -601,14 +594,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
 
     private func openTerminalTailingLog(at path: String) {
         let command = tailLogCommand(for: path)
-        let script = """
-        on run argv
-            tell application "Terminal"
-                activate
-                do script (item 1 of argv)
-            end tell
-        end run
-        """
+        let script = terminalRunCommandScript()
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")

@@ -58,3 +58,21 @@ func checkRowClickTargetResolution() throws {
     try check(resolveRowClickTarget(for: nilCwdRow, hasInteractiveApp: false, home: home) == nil,
               "nil cwd without app or log is non-clickable")
 }
+
+func checkTerminalLaunchScript() throws {
+    let script = terminalRunCommandScript()
+    let doScriptRange = script.range(of: "do script")
+    let activateRange = script.range(of: "activate")
+    try check(doScriptRange != nil && activateRange != nil,
+              "terminalRunCommandScript must contain both do script and activate")
+    if let doScriptRange, let activateRange {
+        try check(doScriptRange.lowerBound < activateRange.lowerBound,
+                  "activate must run after do script so Terminal does not spawn a spare blank window first")
+    }
+    try check(script.contains("not (busy of tab 1 of window 1)"),
+              "script must reuse an idle single-tab window 1 when present")
+    try check(script.contains("do script cmd in tab 1 of window 1"),
+              "script must target tab 1 of window 1 when reusing an idle window")
+    try check(script.contains("set index of targetWindow to 1"),
+              "script must bring the target Terminal window to the front")
+}

@@ -16,6 +16,33 @@ public func tailLogCommand(for path: String) -> String {
     "tail -f \(shellQuote(path))"
 }
 
+/// AppleScript that runs a shell command in Terminal.app without leaving a spare blank
+/// default window open in front when Terminal wasn't running or only has one idle shell.
+public func terminalRunCommandScript() -> String {
+    """
+    on run argv
+        set cmd to item 1 of argv
+        tell application "Terminal"
+            if (count of windows) is 1 and (count of tabs of window 1) is 1 and not (busy of tab 1 of window 1) then
+                do script cmd in tab 1 of window 1
+                set targetWindow to window 1
+            else
+                set targetTab to do script cmd
+                set targetWindow to front window
+                repeat with w in windows
+                    if (tabs of w) contains targetTab then
+                        set targetWindow to w
+                        exit repeat
+                    end if
+                end repeat
+            end if
+            set index of targetWindow to 1
+            activate
+        end tell
+    end run
+    """
+}
+
 /// Resolves the click action for a popover row, or `nil` if the row has no valid target.
 public func resolveRowClickTarget(
     for row: Row,
