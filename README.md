@@ -19,7 +19,7 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-agents-2x.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/menu-agents-light-2x.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/menu-agents-2x.png">
     <img src="docs/images/menu-agents-2x.png" alt="Worklight popover with Codex and Antigravity sessions working, Grok Build done, and multi-provider usage bars" width="396">
   </picture>
 </p>
@@ -36,7 +36,9 @@ Worklight is a free, open-source macOS menu bar light for local AI coding agents
 - **Settings.** Choose the menu-bar display, opt into job and quota notifications, and adjust sounds, quiet hours, timers, state colors, and how long completed sessions stay visible. Under **Keep Mac awake**, choose **Off** (default), **While agents are working**, or **Always**. The screen can still sleep. In working mode, the Mac stays awake for 60 seconds after the last working session ends.
 
 <p align="center">
-  <img src="docs/images/menu-options-2x.png" alt="Worklight Options menu: timers, Codex usage, sounds, quiet hours, colors, start at login, and Check for Updates" width="480">
+  <img src="docs/images/menu-options-2x.png" alt="Worklight Settings Providers tab: connected agents, usage polling, and provider options" width="380">
+  &nbsp;
+  <img src="docs/images/menu-settings-general-2x.png" alt="Worklight Settings General tab: launch at login, sounds, quiet hours, status colors, and updates" width="380">
 </p>
 
 ## Supported agents
