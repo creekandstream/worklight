@@ -46,7 +46,7 @@ final class Settings: NSObject, NSMenuDelegate {
     private static let loginKey = "startAtLogin"
     let defaults: UserDefaults
     private let soundPlayer: (String) -> Void
-    let supportURL = ""
+    let supportURL = "https://ko-fi.com/creekandstream"
     static let palette: [(State, NSColor)] = [(.working, .systemRed), (.waiting, .systemOrange), (.done, .systemBlue), (.open, .systemGreen)]
     var changed: (() -> Void)?
     private var editingColor: State?
@@ -118,6 +118,7 @@ final class Settings: NSObject, NSMenuDelegate {
         toggleLogin(sender)
     }
     func updateVersion() { checkForUpdates() }
+    func openSupport() { support() }
 
     var keepAwakeMode: KeepAwakeMode {
         defaults.string(forKey: KeepAwakeMode.defaultsKey).flatMap(KeepAwakeMode.init(rawValue:)) ?? .off

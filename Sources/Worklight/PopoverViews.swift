@@ -860,6 +860,10 @@ struct WorklightSettingsView: View {
                 HStack {
                     Button("Check for Updates", action: settings.updateVersion)
                     Spacer()
+                    Button("Support Worklight", action: settings.openSupport)
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .foregroundColor(.secondary)
                     Text("Worklight " + settings.version).foregroundColor(.secondary)
                 }
                 LegacyOptionsButton(settings: settings).frame(height: 28)
@@ -910,7 +914,7 @@ private struct LegacyOptionsButton: NSViewRepresentable {
     func updateNSView(_ view: NSPopUpButton, context: NSViewRepresentableContext<Self>) {
         let menu = settings.menu()
         let existing = menu.items
-        for item in existing where ["Connect agents", "Start at login", "Check for Updates", "Quit Worklight"].contains(item.title)
+        for item in existing where ["Connect agents", "Start at login", "Support Worklight", "Check for Updates", "Quit Worklight"].contains(item.title)
             || item.title.hasPrefix("Worklight ") || item.title.hasPrefix("Keep Mac awake") {
             menu.removeItem(item)
         }

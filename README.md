@@ -10,6 +10,7 @@ A macOS menu bar light that shows when your AI coding agents are working, need y
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
   <img src="https://img.shields.io/badge/macOS-13%2B-lightgrey" alt="macOS 13+">
   <img src="https://img.shields.io/badge/Swift-5.8%2B-orange" alt="Swift">
+  <a href="https://ko-fi.com/creekandstream"><img src="https://img.shields.io/badge/support-Ko--fi-lightgrey" alt="Support on Ko-fi"></a>
 </p>
 
 Made by [Creek and Stream](https://creekandstream.com/worklight/).
@@ -110,6 +111,10 @@ Worklight registers only when you turn the option on. An ad-hoc rebuild can have
 **Where does Codex usage come from?**
 
 Worklight reads the latest usable rate-limit record from your local Codex rollouts. Current windows show the last observed allowance and reset time regardless of the reading’s age. Expired windows show “Reset since last check.” A window missing from the snapshot shows “Not started.” Unavailable providers are omitted from the popover.
+
+## Support
+
+Worklight is free and MIT-licensed. If it saves you time, you can leave an optional $9 one-time tip on [Ko-fi](https://ko-fi.com/creekandstream) or sponsor development on [GitHub Sponsors](https://github.com/sponsors/creekandstream).
 
 ## License
 

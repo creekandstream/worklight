@@ -97,7 +97,8 @@ network() {
         -e "${status}"'            let configuration = URLSes''sionConfiguration.ephemeral' \
         -e "${status}"'            let session = URLSes''sion(configuration: configuration, delegate: self, delegateQueue: nil)' \
         -e "${status}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' \
-        -e "${update}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' <<< "$matches"
+        -e "${update}"'    func urlSession(_ session: URLSes''sion, task: URLSes''sionTask,' \
+        -e 'Sources/Worklight/Options.swift:    let supportURL = "https:''//ko-fi.com/creekandstream"' <<< "$matches"
     result=$?
     [[ $result == 1 || -z $matches ]]
 }
