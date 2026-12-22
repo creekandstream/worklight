@@ -3,6 +3,56 @@ import AppKit
 @testable import Worklight
 #endif
 
+func checkInstalledHelperRefresh() throws {
+    let files = FileManager.default
+    let home = files.temporaryDirectory.appendingPathComponent("worklight-hook-refresh-" + UUID().uuidString)
+    try files.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: home) }
+    let bundle = home.appendingPathComponent("bundled-helper")
+    let current = Data("current helper".utf8)
+    let stale = Data("stale helper".utf8)
+    try current.write(to: bundle)
+    let connections = AgentConnections(home: home, bundledHelper: bundle, searchPaths: [])
+    let directory = home.appendingPathComponent("Library/Application Support/Worklight")
+    let helper = directory.appendingPathComponent("worklight-hook")
+
+    connections.migrateAtLaunch()
+    guard !files.fileExists(atPath: directory.path) else {
+        throw CheckError.failed("launch created the helper directory without a connection", #line)
+    }
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    connections.migrateAtLaunch()
+    guard !files.fileExists(atPath: helper.path) else {
+        throw CheckError.failed("launch installed a missing helper", #line)
+    }
+
+    try stale.write(to: helper)
+    let oldHandle = try FileHandle(forReadingFrom: helper)
+    defer { try? oldHandle.close() }
+    connections.migrateAtLaunch()
+    let refreshedAttributes = try files.attributesOfItem(atPath: helper.path)
+    guard try Data(contentsOf: helper) == current,
+          refreshedAttributes[.posixPermissions] as? Int == 0o700,
+          oldHandle.readDataToEndOfFile() == stale,
+          try files.contentsOfDirectory(atPath: directory.path) == [helper.lastPathComponent] else {
+        throw CheckError.failed("stale helper was not atomically replaced with an executable helper", #line)
+    }
+
+    connections.migrateAtLaunch()
+    let unchangedAttributes = try files.attributesOfItem(atPath: helper.path)
+    guard try Data(contentsOf: helper) == current,
+          unchangedAttributes[.systemFileNumber] as? NSNumber == refreshedAttributes[.systemFileNumber] as? NSNumber,
+          unchangedAttributes[.modificationDate] as? Date == refreshedAttributes[.modificationDate] as? Date else {
+        throw CheckError.failed("launch rewrote an already-current helper", #line)
+    }
+
+    try files.removeItem(at: bundle)
+    connections.migrateAtLaunch()
+    guard try Data(contentsOf: helper) == current else {
+        throw CheckError.failed("launch changed the installed helper when the bundled helper was missing", #line)
+    }
+}
+
 func checkAgentConnectionsMenu() throws {
     let files = FileManager.default
     let home = files.temporaryDirectory.appendingPathComponent("worklight-hook-menu-" + UUID().uuidString)

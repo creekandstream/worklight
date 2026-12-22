@@ -88,6 +88,7 @@ struct AgentConnections {
     }
 
     func migrateAtLaunch() {
+        refreshInstalledHelper()
         for provider in HookProvider.allCases {
             // Check and replace under the same lock, without creating missing config directories.
             // A failed migration is reflected by the unchanged config when the menu reads it.
@@ -95,6 +96,18 @@ struct AgentConnections {
                 if config.hasLegacy {
                     try config.change(.install, at: url, publishHelper: installHelper)
                 }
+            }
+        }
+    }
+
+    private func refreshInstalledHelper() {
+        guard let source = bundledHelper, files.fileExists(atPath: source.path),
+              files.fileExists(atPath: helper.path) else { return }
+        try? HookFiles.withLock(on: helper.deletingLastPathComponent(), exclusive: true) {
+            guard let current = try HookFiles.read(helper) else { return }
+            let data = try Data(contentsOf: source)
+            if current != data {
+                try HookFiles.write(data, to: helper, mode: 0o700)
             }
         }
     }
@@ -189,6 +202,9 @@ enum HookFiles {
         defer { try? files.removeItem(at: temporary) }
         guard files.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: mode]) else {
             throw HookSetupError("Could not write \(url.path).")
+        }
+        if chmod(temporary.path, mode_t(mode)) != 0 {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         if rename(temporary.path, url.path) != 0 {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
