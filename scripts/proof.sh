@@ -120,7 +120,7 @@ playback_only() {
 version_metadata() {
     local info="$app/Contents/Info.plist" version=1.6
     [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == "$version" ]] &&
-        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 6 ]] &&
+        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 7 ]] &&
         /usr/bin/grep -Fq "as? String ?? \"$version\"" Sources/Worklight/UpdateCheck.swift
 }
 public_remote() {
