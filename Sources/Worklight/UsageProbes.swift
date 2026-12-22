@@ -45,7 +45,7 @@ struct UsageProbes {
     private func probeCodex(executable: String, now: Double) -> ProbeResult {
         let steps: [(write: [String], waitID: Int)] = [
             (
-                write: [#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"worklight","version":"1.5"}}}"#],
+                write: [#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"worklight","version":"1.6"}}}"#],
                 waitID: 1
             ),
             (
