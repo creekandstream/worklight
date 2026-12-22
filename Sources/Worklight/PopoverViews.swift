@@ -860,13 +860,13 @@ struct WorklightSettingsView: View {
                 HStack {
                     Button("Check for Updates", action: settings.updateVersion)
                     Spacer()
-                    Button("Support Worklight", action: settings.openSupport)
-                        .buttonStyle(.link)
-                        .font(.callout)
-                        .foregroundColor(.secondary)
                     Text("Worklight " + settings.version).foregroundColor(.secondary)
                 }
                 LegacyOptionsButton(settings: settings).frame(height: 28)
+                Button(action: settings.openSupport) {
+                    Label("Support Worklight", systemImage: "heart")
+                }
+                .controlSize(.small)
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .id(revision)
         }
