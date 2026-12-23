@@ -119,7 +119,7 @@ playback_only() {
     ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
 }
 version_metadata() {
-    local info="$app/Contents/Info.plist" version=1.6
+    local info="$app/Contents/Info.plist" version=1.7
     [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == "$version" ]] &&
         [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 7 ]] &&
         /usr/bin/grep -Fq "as? String ?? \"$version\"" Sources/Worklight/UpdateCheck.swift
