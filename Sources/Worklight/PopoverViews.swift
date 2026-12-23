@@ -819,7 +819,7 @@ struct WorklightSettingsView: View {
         TabView {
             general.tabItem { Label("General", systemImage: "gearshape") }
             providers.tabItem { Label("Providers", systemImage: "square.grid.2x2") }
-        }.padding(16).frame(width: 470, height: 515)
+        }.padding(16).frame(width: 470, height: 530)
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             revision += 1
         }
@@ -868,8 +868,10 @@ struct WorklightSettingsView: View {
                 }
                 .controlSize(.small)
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(OverlayScrollbarsConfigurator())
             .id(revision)
         }
+        .scrollIndicators(.automatic)
     }
 
     private var providers: some View {
@@ -898,8 +900,69 @@ struct WorklightSettingsView: View {
                     }
                 }
             }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(OverlayScrollbarsConfigurator())
             .id(revision)
         }
+        .scrollIndicators(.automatic)
+    }
+}
+
+private struct OverlayScrollbarsConfigurator: NSViewRepresentable {
+    final class ProbeView: NSView {
+        private var observer: NSObjectProtocol?
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+
+        override func viewDidMoveToSuperview() {
+            super.viewDidMoveToSuperview()
+            configure()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if observer == nil {
+                observer = NotificationCenter.default.addObserver(
+                    forName: NSScroller.preferredScrollerStyleDidChangeNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    self?.configure()
+                }
+            }
+            configure()
+        }
+
+        override func layout() {
+            super.layout()
+            apply()
+        }
+
+        func configure() {
+            apply()
+            DispatchQueue.main.async { [weak self] in
+                self?.apply()
+            }
+        }
+
+        private func apply() {
+            guard let scrollView = enclosingScrollView else { return }
+            if scrollView.scrollerStyle != .overlay {
+                scrollView.scrollerStyle = .overlay
+            }
+            if !scrollView.autohidesScrollers {
+                scrollView.autohidesScrollers = true
+            }
+        }
+    }
+
+    func makeNSView(context: NSViewRepresentableContext<Self>) -> ProbeView {
+        ProbeView(frame: .zero)
+    }
+
+    func updateNSView(_ nsView: ProbeView, context: NSViewRepresentableContext<Self>) {
+        nsView.configure()
     }
 }
 
