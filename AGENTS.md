@@ -12,7 +12,7 @@ Run `scripts/proof.sh` before pushing. CI runs the same command plus `swift test
 | No personal machine details in tracked files, and no retired product wording | `proof.sh` `no_machine_details`, `hygiene`, `readme_tagline` |
 | The git remote is the public `creekandstream/worklight` origin or none | `proof.sh` `public_remote` |
 | Provider icons match `Resources/ProviderIcons/SHA256SUMS` | `proof.sh` `provider_checksums` |
-| App versions in the bundle metadata, proof, and update-check fallback agree | `proof.sh` `version_metadata` |
+| The app version and build are written only in `scripts/Info.plist`; the bundle copies it and Swift reads it from `Bundle.main` | `scripts/check-version.py`, run by `proof.sh` `version_metadata` |
 
 Not enforced yet. Fix these with a check when you touch them, then move them into the table.
 

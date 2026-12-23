@@ -119,10 +119,7 @@ playback_only() {
     ! /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$info" >/dev/null 2>&1
 }
 version_metadata() {
-    local info="$app/Contents/Info.plist" version=1.7
-    [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") == "$version" ]] &&
-        [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") == 7 ]] &&
-        /usr/bin/grep -Fq "as? String ?? \"$version\"" Sources/Worklight/UpdateCheck.swift
+    /usr/bin/python3 -IB scripts/check-version.py "$app"
 }
 public_remote() {
     local remotes urls url
@@ -166,7 +163,7 @@ else
 fi
 check 'ad-hoc bundle, LSUIElement, host architecture and build time' bundle
 check 'playback-only source and binary' playback_only
-check 'bundle and update fallback version agree' version_metadata
+check 'app version and build come only from scripts/Info.plist' version_metadata
 bundled_app_icon() {
     cmp Resources/AppIcon/AppIcon.icns "$app/Contents/Resources/AppIcon.icns" &&
         [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist") == AppIcon ]] || return 1
