@@ -384,7 +384,7 @@ final class MenuApp: NSObject, NSApplicationDelegate, UNUserNotificationCenterDe
         let availableHeight = max(1, top - visible.minY)
         let size = panelContent.sizeThatFits(in: NSSize(width: 356, height: availableHeight))
         let height = min(ceil(size.height), availableHeight)
-        let x = max(visible.minX, min(anchor.midX - size.width / 2, visible.maxX - size.width))
+        let x = popoverHorizontalOrigin(anchor: anchor, panelWidth: size.width, visibleFrame: visible)
         let frame = NSRect(x: x, y: top - height, width: size.width, height: height)
         if panel.frame != frame { panel.setFrame(frame, display: panel.isVisible, animate: false) }
         panelContent.view.layoutSubtreeIfNeeded()

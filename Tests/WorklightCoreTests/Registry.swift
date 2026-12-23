@@ -49,5 +49,6 @@ let allChecks: [RegisteredCheck] = [
     RegisteredCheck(name: "Terminal launch AppleScript avoids spare blank window and focuses target window", run: checkTerminalLaunchScript),
     RegisteredCheck(name: "Control Center popover partitioning, duplicate suffix suppression, header metadata, awake segments, and quota tones", run: checkPopoverControlCenterPresentation),
     RegisteredCheck(name: "popover outside-click hit testing and dismissal timestamp guard", run: checkPopoverDismissal),
+    RegisteredCheck(name: "popover horizontal alignment and screen clamping", run: checkPopoverPlacement),
     RegisteredCheck(name: "append, rotation, expired usage retention and hook cache", run: Checks.disk),
 ]
